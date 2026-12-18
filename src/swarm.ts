@@ -1,0 +1,457 @@
+/** Swarm orchestration: parallel DSH subagents, capacity queueing, board lifecycle, and synthesis. @module @snnh/dsh-swarm/swarm */
+import { randomUUID } from 'node:crypto'
+import type { Context } from '@deepseek-ai/cordis'
+import type { Agent } from '@deepseek-ai/dsh-agent'
+import { brandString } from '@deepseek-ai/dsh-brand'
+import type { ContentBlock } from '@deepseek-ai/dsh-llm'
+import { extractTextContent } from '@deepseek-ai/dsh-llm/message'
+import type { SessionId } from '@deepseek-ai/dsh-session'
+import { resolveChildDepth, SubagentError } from '@deepseek-ai/dsh-subagent'
+import type { SubagentActivation, SubagentActivationSpec, SubagentProvider, SubagentResult } from '@deepseek-ai/dsh-subagent'
+import { ToolArgsError, ToolContextUnavailableError } from '@deepseek-ai/dsh-tools'
+import type { ResolvedConfig } from './config.ts'
+import { SwarmError } from './error.ts'
+import type { SwarmBoardService } from './board.ts'
+import type { SwarmBoardRecord, SwarmMemberRecord } from './board-types.ts'
+import type { SwarmMembership } from './membership.ts'
+import { buildMemberPrompt, buildSynthesisRequest, boundConclusion, memberLabel, taskExcerpt } from './prompt.ts'
+import { resolveMemberRoute, resolveSynthesisRoute } from './routing.ts'
+import type { MemberRoute, ResolvedRoute, RouteRequest } from './routing.ts'
+import type { SpawnSwarmResult, SwarmItemSpec, SwarmMemberOutcome, SwarmSpawnRequest, SwarmSynthesisOutcome } from './spawn-types.ts'
+import { runSynthesis } from './synthesis.ts'
+
+function errorText(error: unknown): string {
+  if (error instanceof Error) return error.message
+  return String(error)
+}
+
+function hasRouteFields(route: RouteRequest): boolean {
+  return route.role !== undefined || route.provider !== undefined || route.model !== undefined || route.reasoning_effort !== undefined
+}
+
+function routeRequestFromItem(item: SwarmItemSpec): RouteRequest {
+  return {
+    ...(item.role === undefined ? {} : { role: item.role }),
+    ...(item.provider === undefined ? {} : { provider: item.provider }),
+    ...(item.model === undefined ? {} : { model: item.model }),
+    ...(item.reasoning_effort === undefined ? {} : { reasoning_effort: item.reasoning_effort }),
+  }
+}
+
+function routeRequestFromCall(request: SwarmSpawnRequest): RouteRequest {
+  return {
+    ...(request.role === undefined ? {} : { role: request.role }),
+    ...(request.provider === undefined ? {} : { provider: request.provider }),
+    ...(request.model === undefined ? {} : { model: request.model }),
+    ...(request.reasoning_effort === undefined ? {} : { reasoning_effort: request.reasoning_effort }),
+  }
+}
+
+function assertAgentName(name: string, index: number): void {
+  if (!/^[a-z][a-z0-9-]{0,31}$/.test(name) || name === 'lead') {
+    throw new ToolArgsError([`item ${index + 1}: name must be 1-32 lowercase letters, digits, or hyphens starting with a letter, and cannot be "lead"`])
+  }
+}
+
+interface RunMemberInput {
+  readonly parent: Agent
+  readonly providerName: string
+  readonly swarmId: string
+  readonly index: number
+  readonly route: ResolvedRoute
+  readonly agentOptions: SubagentActivationSpec['agentOptions']
+  readonly preset: string | undefined
+  readonly member: SwarmMemberRecord
+  readonly childId: SessionId
+  readonly prompt: string
+  readonly roster: readonly SwarmMemberRecord[]
+  readonly maxDepth: number | undefined
+  readonly signal: AbortSignal
+}
+
+/** Orchestrates one `spawn_swarm` call over the managed DSH subagent runtime. */
+export class SwarmEngine {
+  private readonly capacityWaiters = new Set<() => void>()
+
+  /**
+   * @param ctx - plugin context with subagents, agents, optional LLM, and model-role services.
+   * @param config - resolved plugin configuration.
+   * @param board - durable board service.
+   * @param membership - per-agent member tool visibility.
+   */
+  constructor(
+    private readonly ctx: Context,
+    private readonly config: ResolvedConfig,
+    private readonly board: SwarmBoardService,
+    private readonly membership: SwarmMembership,
+  ) {
+    ctx.on('subagent/end', () => {
+      for (const waiter of [...this.capacityWaiters]) waiter()
+    })
+  }
+
+  private waitForCapacity(parent: Agent, signal: AbortSignal): Promise<void> {
+    return new Promise((resolve) => {
+      let settled = false
+      const cleanup = (): void => {
+        clearTimeout(timer)
+        this.capacityWaiters.delete(onChange)
+        signal.removeEventListener('abort', onChange)
+      }
+      const finish = (): void => {
+        if (settled) return
+        settled = true
+        cleanup()
+        resolve()
+      }
+      const onChange = (): void => finish()
+      const timer = setTimeout(finish, 1000)
+      this.capacityWaiters.add(onChange)
+      signal.addEventListener('abort', onChange, { once: true })
+      const capacity = this.ctx.subagents.capacityOf(parent)
+      if (capacity.running < capacity.limit) finish()
+    })
+  }
+
+  private async startWithCapacity(
+    spec: SubagentActivationSpec,
+    parent: Agent,
+    signal: AbortSignal,
+  ): Promise<SubagentActivation> {
+    for (;;) {
+      signal.throwIfAborted()
+      try {
+        return await this.ctx.subagents.startActivation(spec)
+      } catch (error) {
+        if (signal.aborted) signal.throwIfAborted()
+        if (error instanceof SubagentError && error.code === 'ACTIVATION_LIMIT_REACHED') {
+          await this.waitForCapacity(parent, signal)
+          continue
+        }
+        throw error
+      }
+    }
+  }
+
+  private warn(message: string, error: unknown): void {
+    this.ctx.logger.warn(`${message}: ${errorText(error)}`)
+  }
+
+  private async safeAbortQueued(swarmId: string, reason: string): Promise<void> {
+    try {
+      await this.board.abortQueuedMembers(swarmId, Date.now(), reason)
+    } catch (error) {
+      this.warn(`swarm: could not mark queued members aborted for board "${swarmId}"`, error)
+    }
+  }
+
+  private async markStarted(swarmId: string, member: string): Promise<void> {
+    try {
+      await this.board.markMemberStarted(swarmId, member, Date.now())
+    } catch (error) {
+      this.warn(`swarm: could not mark member "${member}" started`, error)
+    }
+  }
+
+  private async markEnded(swarmId: string, member: string, status: 'completed' | 'failed' | 'aborted', reason?: string): Promise<void> {
+    try {
+      await this.board.markMemberEnded(swarmId, member, status, Date.now(), reason)
+    } catch (error) {
+      this.warn(`swarm: could not mark member "${member}" ${status}`, error)
+    }
+  }
+
+  private async runMember(input: RunMemberInput): Promise<SwarmMemberOutcome> {
+    const { parent, providerName, swarmId, index, route, agentOptions, preset, member, childId, prompt, roster, maxDepth, signal } = input
+    const base = {
+      index: index + 1,
+      name: member.name,
+      ...(route.role === undefined ? {} : { role: route.role }),
+      provider: route.provider,
+      model: route.model,
+    }
+    this.membership.register(childId, { swarmId, member: member.name, index: index + 1, total: roster.length })
+    let activation: SubagentActivation | undefined
+    try {
+      signal.throwIfAborted()
+      const spec: SubagentActivationSpec = {
+        provider: providerName,
+        label: memberLabel(swarmId, index + 1, roster.length, member.taskExcerpt),
+        name: member.name,
+        childId,
+        prompt: [{ type: 'text', text: prompt }] as ContentBlock[],
+        parent,
+        signal,
+        delivery: 'caller',
+        ...(preset === undefined ? {} : { agentPreset: preset }),
+        ...(agentOptions === undefined ? {} : { agentOptions }),
+        ...(maxDepth === undefined ? {} : { maxDepth }),
+      }
+      await this.waitForCapacity(parent, signal)
+      await this.markStarted(swarmId, member.name)
+      activation = await this.startWithCapacity(spec, parent, signal)
+      const active = activation
+      const cancelOnAbort = (): void => {
+        void active.dispose().catch((disposeError: unknown) => {
+          this.warn(`swarm: could not cancel member "${member.name}" on abort`, disposeError)
+        })
+      }
+      if (signal.aborted) cancelOnAbort()
+      else signal.addEventListener('abort', cancelOnAbort, { once: true })
+      let result: SubagentResult
+      try {
+        result = await active.result
+      } catch (error) {
+        signal.removeEventListener('abort', cancelOnAbort)
+        if (signal.aborted) {
+          await this.markEnded(swarmId, member.name, 'aborted', errorText(error))
+          return { ...base, status: 'aborted', childId, stopReason: 'aborted', error: errorText(error) }
+        }
+        await this.markEnded(swarmId, member.name, 'failed', errorText(error))
+        return { ...base, status: 'failed', childId, error: errorText(error) }
+      }
+      signal.removeEventListener('abort', cancelOnAbort)
+      if (result.stopReason === 'completed') {
+        const text = extractTextContent(result.output, { trim: true })
+        if (text.length === 0) {
+          await this.markEnded(swarmId, member.name, 'completed')
+          return { ...base, status: 'completed', childId }
+        }
+        const bounded = boundConclusion(text, this.config.maxConclusionChars)
+        await this.markEnded(swarmId, member.name, 'completed')
+        return {
+          ...base,
+          status: 'completed',
+          childId,
+          conclusion: bounded.text,
+          ...(bounded.truncated ? { conclusionTruncated: true } : {}),
+        }
+      }
+      const status = result.stopReason === 'aborted' ? 'aborted' : 'failed'
+      const detail = result.diagnostic ?? `subagent ended with stop reason "${result.stopReason}"`
+      await this.markEnded(swarmId, member.name, status, detail)
+      return { ...base, status, childId, stopReason: result.stopReason, error: detail }
+    } catch (error) {
+      if (signal.aborted) {
+        await this.markEnded(swarmId, member.name, 'aborted', errorText(error))
+        return {
+          ...base,
+          status: 'aborted',
+          ...(activation === undefined ? {} : { childId: activation.childId }),
+          stopReason: 'aborted',
+          error: errorText(error),
+        }
+      }
+      await this.markEnded(swarmId, member.name, 'failed', errorText(error))
+      return {
+        ...base,
+        status: 'failed',
+        ...(activation === undefined ? {} : { childId: activation.childId }),
+        error: errorText(error),
+      }
+    } finally {
+      if (activation !== undefined) {
+        try {
+          await activation.dispose()
+        } catch (error) {
+          this.warn(`swarm: could not dispose member "${member.name}"`, error)
+        }
+      }
+      this.membership.unregister(childId)
+    }
+  }
+
+  private async synthesize(
+    request: SwarmSpawnRequest,
+    route: ResolvedRoute,
+    outcomes: readonly SwarmMemberOutcome[],
+    roster: readonly SwarmMemberRecord[],
+    boardDigest: string | undefined,
+    signal: AbortSignal,
+  ): Promise<SwarmSynthesisOutcome> {
+    const base = {
+      ...(route.role === undefined ? {} : { role: route.role }),
+      provider: route.provider,
+      model: route.model,
+    }
+    try {
+      const { system, userText } = buildSynthesisRequest(request.promptTemplate, outcomes, roster, boardDigest)
+      const reply = await runSynthesis(this.ctx, route, system, userText, signal)
+      return { ...base, status: 'completed', report: reply.report, ...(reply.truncated ? { truncated: true } : {}) }
+    } catch (error) {
+      if (signal.aborted) signal.throwIfAborted()
+      return { ...base, status: 'failed', error: errorText(error) }
+    }
+  }
+
+  /**
+   * Execute one normalized spawn request to completion.
+   * @param request - validated template, items, routing, and optional synthesis fields.
+   * @param parent - calling agent.
+   * @param signal - combined caller and plugin cancellation.
+   * @returns canonical swarm result; throws for invalid arguments or an all-failed batch.
+   */
+  async spawn(request: SwarmSpawnRequest, parent: Agent, signal: AbortSignal): Promise<SpawnSwarmResult> {
+    signal.throwIfAborted()
+    if (request.items.length < 2 || request.items.length > this.config.maxMembers) {
+      throw new ToolArgsError([`items must contain between 2 and ${this.config.maxMembers} entries`])
+    }
+    if (!request.promptTemplate.includes('{{item}}')) {
+      throw new ToolArgsError(['prompt_template must contain the {{item}} placeholder'])
+    }
+    for (const [index, item] of request.items.entries()) {
+      if (item.task.trim().length === 0) {
+        throw new ToolArgsError([`item ${index + 1}: task must be non-empty`])
+      }
+    }
+    const prompts = request.items.map(item => request.promptTemplate.split('{{item}}').join(item.task))
+    if (new Set(prompts).size !== prompts.length) {
+      throw new ToolArgsError(['items must produce distinct filled-in prompts'])
+    }
+    const providerName = this.config.provider
+    const provider: SubagentProvider | undefined = this.ctx.subagents.getProvider(providerName)
+    if (provider === undefined) {
+      throw new ToolContextUnavailableError(`spawn_swarm requires subagent provider "${providerName}"; register it or update the swarm provider configuration`)
+    }
+    if (provider.continuable !== true) {
+      throw new SwarmError('SWARM_PROVIDER_UNSUPPORTED', `subagent provider "${providerName}" is not a continuable local provider; swarm members need local agent sessions`)
+    }
+    const maxDepth = this.ctx.subagents.resolveMaxDepth(undefined)
+    resolveChildDepth(parent, maxDepth)
+    const swarmId = `sw-${randomUUID().replace(/-/g, '').slice(0, 8)}`
+    const short = swarmId.slice(3)
+    const callRoute = routeRequestFromCall(request)
+    const routes: MemberRoute[] = []
+    const presets: Array<string | undefined> = []
+    const names: string[] = []
+    const seenNames = new Set<string>()
+    for (const [index, item] of request.items.entries()) {
+      const itemRoute = routeRequestFromItem(item)
+      const routeRequest = hasRouteFields(itemRoute) ? itemRoute : callRoute
+      routes.push(await resolveMemberRoute(this.ctx, parent, routeRequest, this.config, signal))
+      const preset = item.agentPreset ?? request.agentPreset ?? this.config.agentPreset
+      if (preset !== undefined && provider.capabilities.agentPreset !== true) {
+        throw new SwarmError('SWARM_PROVIDER_UNSUPPORTED', `subagent provider "${providerName}" does not support agent preset selection`)
+      }
+      if (preset !== undefined) {
+        const presetService: unknown = this.ctx.get('agentPresets')
+        if (presetService === undefined) {
+          throw new ToolContextUnavailableError('spawn_swarm agent preset selection requires the agent-presets service')
+        }
+      }
+      presets.push(preset)
+      const name = item.name ?? `swarm-${short}-${index + 1}`
+      assertAgentName(name, index)
+      if (seenNames.has(name)) {
+        throw new ToolArgsError([`item ${index + 1}: duplicate member name "${name}"`])
+      }
+      seenNames.add(name)
+      names.push(name)
+    }
+    if (routes.some(route => route.agentOptions !== undefined) && provider.capabilities.agentOptions !== true) {
+      throw new SwarmError('SWARM_PROVIDER_UNSUPPORTED', `subagent provider "${providerName}" does not support child model selection`)
+    }
+    let synthesisRoute: ResolvedRoute | undefined
+    if (request.synthesize !== undefined) {
+      if (!this.config.synthesisEnabled) {
+        throw new ToolArgsError(['synthesis is disabled by swarm configuration; omit synthesize or enable synthesisEnabled'])
+      }
+      if (this.ctx.get('llm') === undefined) {
+        throw new ToolContextUnavailableError('spawn_swarm synthesis requires the LLM service')
+      }
+      synthesisRoute = await resolveSynthesisRoute(this.ctx, parent, request.synthesize, signal)
+    }
+    const childIds = request.items.map(() => brandString<SessionId>(randomUUID()))
+    const members: SwarmMemberRecord[] = request.items.map((item, index) => {
+      const memberRoute = routes[index]!
+      const preset = presets[index]
+      return {
+        index: index + 1,
+        name: names[index]!,
+        childId: childIds[index]!,
+        ...(preset === undefined ? {} : { preset }),
+        ...(memberRoute.route.role === undefined ? {} : { role: memberRoute.route.role }),
+        provider: memberRoute.route.provider,
+        model: memberRoute.route.model,
+        taskExcerpt: taskExcerpt(item.task, this.config),
+        status: 'queued',
+      }
+    })
+    const record: SwarmBoardRecord = {
+      id: swarmId,
+      parentSessionId: parent.session.id,
+      createdAt: Date.now(),
+      members,
+      posts: [],
+    }
+    await this.board.createBoard(record)
+    const outcomes = new Array<SwarmMemberOutcome>(request.items.length)
+    let next = 0
+    const worker = async (): Promise<void> => {
+      for (;;) {
+        if (signal.aborted) return
+        const index = next
+        next += 1
+        if (index >= request.items.length) return
+        const memberRoute = routes[index]!
+        outcomes[index] = await this.runMember({
+          parent,
+          providerName,
+          swarmId,
+          index,
+          route: memberRoute.route,
+          agentOptions: memberRoute.agentOptions,
+          preset: presets[index],
+          member: members[index]!,
+          childId: childIds[index]!,
+          prompt: buildMemberPrompt(swarmId, members, members[index]!, prompts[index]!),
+          roster: members,
+          maxDepth,
+          signal,
+        })
+      }
+    }
+    const settled = await Promise.allSettled(Array.from({ length: Math.min(this.config.maxConcurrentMembers, request.items.length) }, () => worker()))
+    const rejected = settled.find((result): result is PromiseRejectedResult => result.status === 'rejected')
+    if (signal.aborted) {
+      await this.safeAbortQueued(swarmId, 'cancelled before start')
+      signal.throwIfAborted()
+    }
+    if (rejected !== undefined) {
+      await this.safeAbortQueued(swarmId, 'cancelled before start')
+      throw rejected.reason
+    }
+    const completed = outcomes.filter(outcome => outcome.status === 'completed')
+    const failed = outcomes.filter(outcome => outcome.status === 'failed')
+    const aborted = outcomes.filter(outcome => outcome.status === 'aborted')
+    const baseResult: SpawnSwarmResult = {
+      swarmId,
+      total: outcomes.length,
+      succeeded: completed.length,
+      failed: failed.length,
+      aborted: aborted.length,
+      members: outcomes,
+    }
+    if (completed.length === 0 && failed.length > 0) {
+      const lines = outcomeFailures(baseResult)
+      throw new SwarmError('SWARM_ALL_FAILED', `all ${baseResult.total} swarm members failed:\n${lines}`)
+    }
+    const boardDigest = this.board.digest(swarmId)
+    let synthesis: SwarmSynthesisOutcome | undefined
+    if (request.synthesize !== undefined && synthesisRoute !== undefined) {
+      synthesis = await this.synthesize(request, synthesisRoute, outcomes, members, boardDigest, signal)
+      if (signal.aborted) signal.throwIfAborted()
+    }
+    return {
+      ...baseResult,
+      ...(boardDigest === undefined ? {} : { boardDigest }),
+      ...(synthesis === undefined ? {} : { synthesis }),
+    }
+  }
+}
+
+function outcomeFailures(result: SpawnSwarmResult): string {
+  return result.members.map((member) => {
+    return `[${member.index}/${result.total}] ${member.name} (${member.provider}/${member.model}) ${member.status}: ${member.error ?? 'unknown error'}`
+  }).join('\n')
+}

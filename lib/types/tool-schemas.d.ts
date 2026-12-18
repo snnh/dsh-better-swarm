@@ -1,0 +1,542 @@
+/** Canonical tool output schemas and pure render helpers. @module @snnh/dsh-swarm/tool-schemas */
+import type { ContentBlock } from '@deepseek-ai/dsh-llm';
+import type { SwarmBoardPost, SwarmMemberRecord } from './board-types.ts';
+import type { SpawnSwarmResult } from './spawn-types.ts';
+export declare const POST_SCHEMA: {
+    readonly type: 'object';
+    readonly additionalProperties: false;
+    readonly properties: {
+        readonly id: {
+            readonly type: 'string';
+            readonly required: true;
+        };
+        readonly seq: {
+            readonly type: 'integer';
+            readonly required: true;
+        };
+        readonly ts: {
+            readonly type: 'string';
+            readonly required: true;
+        };
+        readonly from: {
+            readonly type: 'string';
+            readonly required: true;
+        };
+        readonly text: {
+            readonly type: 'string';
+            readonly required: true;
+        };
+        readonly kind: {
+            readonly type: 'string';
+            readonly required: true;
+            readonly enum: readonly ["finding", "question", "request", "blocker", "progress", "decision"];
+        };
+        readonly to: {
+            readonly type: 'string';
+        };
+        readonly priority: {
+            readonly type: 'string';
+            readonly required: true;
+            readonly enum: readonly ["normal", "high"];
+        };
+        readonly replyTo: {
+            readonly type: 'string';
+        };
+    };
+};
+export declare const MEMBER_VIEW_SCHEMA: {
+    readonly type: 'object';
+    readonly additionalProperties: false;
+    readonly properties: {
+        readonly index: {
+            readonly type: 'integer';
+            readonly required: true;
+        };
+        readonly name: {
+            readonly type: 'string';
+            readonly required: true;
+        };
+        readonly preset: {
+            readonly type: 'string';
+        };
+        readonly role: {
+            readonly type: 'string';
+        };
+        readonly provider: {
+            readonly type: 'string';
+            readonly required: true;
+        };
+        readonly model: {
+            readonly type: 'string';
+            readonly required: true;
+        };
+        readonly taskExcerpt: {
+            readonly type: 'string';
+            readonly required: true;
+        };
+        readonly status: {
+            readonly type: 'string';
+            readonly required: true;
+            readonly enum: readonly ["queued", "started", "completed", "failed", "aborted"];
+        };
+        readonly reason: {
+            readonly type: 'string';
+        };
+    };
+};
+export declare const BOARD_POST_OUTPUT_SCHEMA: {
+    readonly type: 'object';
+    readonly additionalProperties: false;
+    readonly properties: {
+        readonly id: {
+            readonly type: 'string';
+            readonly required: true;
+        };
+        readonly seq: {
+            readonly type: 'integer';
+            readonly required: true;
+        };
+        readonly ts: {
+            readonly type: 'string';
+            readonly required: true;
+        };
+        readonly truncated: {
+            readonly type: 'boolean';
+            readonly required: true;
+        };
+    };
+};
+export declare const BOARD_READ_OUTPUT_SCHEMA: {
+    readonly type: 'object';
+    readonly additionalProperties: false;
+    readonly properties: {
+        readonly entries: {
+            readonly type: 'array';
+            readonly required: true;
+            readonly items: {
+                readonly type: 'object';
+                readonly additionalProperties: false;
+                readonly properties: {
+                    readonly id: {
+                        readonly type: 'string';
+                        readonly required: true;
+                    };
+                    readonly seq: {
+                        readonly type: 'integer';
+                        readonly required: true;
+                    };
+                    readonly ts: {
+                        readonly type: 'string';
+                        readonly required: true;
+                    };
+                    readonly from: {
+                        readonly type: 'string';
+                        readonly required: true;
+                    };
+                    readonly text: {
+                        readonly type: 'string';
+                        readonly required: true;
+                    };
+                    readonly kind: {
+                        readonly type: 'string';
+                        readonly required: true;
+                        readonly enum: readonly ["finding", "question", "request", "blocker", "progress", "decision"];
+                    };
+                    readonly to: {
+                        readonly type: 'string';
+                    };
+                    readonly priority: {
+                        readonly type: 'string';
+                        readonly required: true;
+                        readonly enum: readonly ["normal", "high"];
+                    };
+                    readonly replyTo: {
+                        readonly type: 'string';
+                    };
+                };
+            };
+        };
+        readonly priority: {
+            readonly type: 'array';
+            readonly required: true;
+            readonly items: {
+                readonly type: 'object';
+                readonly additionalProperties: false;
+                readonly properties: {
+                    readonly id: {
+                        readonly type: 'string';
+                        readonly required: true;
+                    };
+                    readonly seq: {
+                        readonly type: 'integer';
+                        readonly required: true;
+                    };
+                    readonly ts: {
+                        readonly type: 'string';
+                        readonly required: true;
+                    };
+                    readonly from: {
+                        readonly type: 'string';
+                        readonly required: true;
+                    };
+                    readonly text: {
+                        readonly type: 'string';
+                        readonly required: true;
+                    };
+                    readonly kind: {
+                        readonly type: 'string';
+                        readonly required: true;
+                        readonly enum: readonly ["finding", "question", "request", "blocker", "progress", "decision"];
+                    };
+                    readonly to: {
+                        readonly type: 'string';
+                    };
+                    readonly priority: {
+                        readonly type: 'string';
+                        readonly required: true;
+                        readonly enum: readonly ["normal", "high"];
+                    };
+                    readonly replyTo: {
+                        readonly type: 'string';
+                    };
+                };
+            };
+        };
+        readonly aggregated: {
+            readonly type: 'array';
+            readonly required: true;
+            readonly items: {
+                readonly type: 'string';
+            };
+        };
+        readonly members: {
+            readonly type: 'array';
+            readonly required: true;
+            readonly items: {
+                readonly type: 'object';
+                readonly additionalProperties: false;
+                readonly properties: {
+                    readonly index: {
+                        readonly type: 'integer';
+                        readonly required: true;
+                    };
+                    readonly name: {
+                        readonly type: 'string';
+                        readonly required: true;
+                    };
+                    readonly preset: {
+                        readonly type: 'string';
+                    };
+                    readonly role: {
+                        readonly type: 'string';
+                    };
+                    readonly provider: {
+                        readonly type: 'string';
+                        readonly required: true;
+                    };
+                    readonly model: {
+                        readonly type: 'string';
+                        readonly required: true;
+                    };
+                    readonly taskExcerpt: {
+                        readonly type: 'string';
+                        readonly required: true;
+                    };
+                    readonly status: {
+                        readonly type: 'string';
+                        readonly required: true;
+                        readonly enum: readonly ["queued", "started", "completed", "failed", "aborted"];
+                    };
+                    readonly reason: {
+                        readonly type: 'string';
+                    };
+                };
+            };
+        };
+        readonly offset: {
+            readonly type: 'integer';
+            readonly required: true;
+        };
+        readonly total: {
+            readonly type: 'integer';
+            readonly required: true;
+        };
+    };
+};
+export declare const BOARD_WAIT_OUTPUT_SCHEMA: {
+    readonly type: 'object';
+    readonly additionalProperties: false;
+    readonly properties: {
+        readonly outcome: {
+            readonly type: 'string';
+            readonly required: true;
+            readonly enum: readonly ['hit', 'timeout', 'terminal'];
+        };
+        readonly entries: {
+            readonly type: 'array';
+            readonly required: true;
+            readonly items: {
+                readonly type: 'object';
+                readonly additionalProperties: false;
+                readonly properties: {
+                    readonly id: {
+                        readonly type: 'string';
+                        readonly required: true;
+                    };
+                    readonly seq: {
+                        readonly type: 'integer';
+                        readonly required: true;
+                    };
+                    readonly ts: {
+                        readonly type: 'string';
+                        readonly required: true;
+                    };
+                    readonly from: {
+                        readonly type: 'string';
+                        readonly required: true;
+                    };
+                    readonly text: {
+                        readonly type: 'string';
+                        readonly required: true;
+                    };
+                    readonly kind: {
+                        readonly type: 'string';
+                        readonly required: true;
+                        readonly enum: readonly ["finding", "question", "request", "blocker", "progress", "decision"];
+                    };
+                    readonly to: {
+                        readonly type: 'string';
+                    };
+                    readonly priority: {
+                        readonly type: 'string';
+                        readonly required: true;
+                        readonly enum: readonly ["normal", "high"];
+                    };
+                    readonly replyTo: {
+                        readonly type: 'string';
+                    };
+                };
+            };
+        };
+        readonly offset: {
+            readonly type: 'integer';
+            readonly required: true;
+        };
+        readonly note: {
+            readonly type: 'string';
+        };
+    };
+};
+export declare const SWARM_MEMBER_OUTCOME_SCHEMA: {
+    readonly type: 'object';
+    readonly additionalProperties: false;
+    readonly properties: {
+        readonly index: {
+            readonly type: 'integer';
+            readonly required: true;
+        };
+        readonly name: {
+            readonly type: 'string';
+            readonly required: true;
+        };
+        readonly status: {
+            readonly type: 'string';
+            readonly required: true;
+            readonly enum: readonly ['completed', 'failed', 'aborted'];
+        };
+        readonly childId: {
+            readonly type: 'string';
+        };
+        readonly role: {
+            readonly type: 'string';
+        };
+        readonly provider: {
+            readonly type: 'string';
+            readonly required: true;
+        };
+        readonly model: {
+            readonly type: 'string';
+            readonly required: true;
+        };
+        readonly stopReason: {
+            readonly type: 'string';
+        };
+        readonly error: {
+            readonly type: 'string';
+        };
+        readonly conclusion: {
+            readonly type: 'string';
+        };
+        readonly conclusionTruncated: {
+            readonly type: 'boolean';
+        };
+    };
+};
+export declare const SWARM_SYNTHESIS_OUTCOME_SCHEMA: {
+    readonly type: 'object';
+    readonly additionalProperties: false;
+    readonly properties: {
+        readonly status: {
+            readonly type: 'string';
+            readonly required: true;
+            readonly enum: readonly ['completed', 'failed'];
+        };
+        readonly report: {
+            readonly type: 'string';
+        };
+        readonly truncated: {
+            readonly type: 'boolean';
+        };
+        readonly error: {
+            readonly type: 'string';
+        };
+        readonly role: {
+            readonly type: 'string';
+        };
+        readonly provider: {
+            readonly type: 'string';
+            readonly required: true;
+        };
+        readonly model: {
+            readonly type: 'string';
+            readonly required: true;
+        };
+    };
+};
+export declare const SPAWN_SWARM_OUTPUT_SCHEMA: {
+    readonly type: 'object';
+    readonly additionalProperties: false;
+    readonly properties: {
+        readonly swarmId: {
+            readonly type: 'string';
+            readonly required: true;
+        };
+        readonly total: {
+            readonly type: 'integer';
+            readonly required: true;
+        };
+        readonly succeeded: {
+            readonly type: 'integer';
+            readonly required: true;
+        };
+        readonly failed: {
+            readonly type: 'integer';
+            readonly required: true;
+        };
+        readonly aborted: {
+            readonly type: 'integer';
+            readonly required: true;
+        };
+        readonly members: {
+            readonly type: 'array';
+            readonly required: true;
+            readonly items: {
+                readonly type: 'object';
+                readonly additionalProperties: false;
+                readonly properties: {
+                    readonly index: {
+                        readonly type: 'integer';
+                        readonly required: true;
+                    };
+                    readonly name: {
+                        readonly type: 'string';
+                        readonly required: true;
+                    };
+                    readonly status: {
+                        readonly type: 'string';
+                        readonly required: true;
+                        readonly enum: readonly ['completed', 'failed', 'aborted'];
+                    };
+                    readonly childId: {
+                        readonly type: 'string';
+                    };
+                    readonly role: {
+                        readonly type: 'string';
+                    };
+                    readonly provider: {
+                        readonly type: 'string';
+                        readonly required: true;
+                    };
+                    readonly model: {
+                        readonly type: 'string';
+                        readonly required: true;
+                    };
+                    readonly stopReason: {
+                        readonly type: 'string';
+                    };
+                    readonly error: {
+                        readonly type: 'string';
+                    };
+                    readonly conclusion: {
+                        readonly type: 'string';
+                    };
+                    readonly conclusionTruncated: {
+                        readonly type: 'boolean';
+                    };
+                };
+            };
+        };
+        readonly boardDigest: {
+            readonly type: 'string';
+        };
+        readonly synthesis: {
+            readonly type: 'object';
+            readonly additionalProperties: false;
+            readonly properties: {
+                readonly status: {
+                    readonly type: 'string';
+                    readonly required: true;
+                    readonly enum: readonly ['completed', 'failed'];
+                };
+                readonly report: {
+                    readonly type: 'string';
+                };
+                readonly truncated: {
+                    readonly type: 'boolean';
+                };
+                readonly error: {
+                    readonly type: 'string';
+                };
+                readonly role: {
+                    readonly type: 'string';
+                };
+                readonly provider: {
+                    readonly type: 'string';
+                    readonly required: true;
+                };
+                readonly model: {
+                    readonly type: 'string';
+                    readonly required: true;
+                };
+            };
+        };
+    };
+};
+/** Project one stored member record to the compact tool read view. */
+export declare function toMemberView(member: SwarmMemberRecord): {
+    index: number;
+    name: string;
+    preset?: string;
+    role?: string;
+    provider: string;
+    model: string;
+    taskExcerpt: string;
+    status: "aborted" | "completed" | "failed" | "queued" | "started";
+    reason?: string;
+};
+/** Render one post confirmation for the member. */
+export declare function renderBoardPost(value: {
+    id: string;
+    seq: number;
+    truncated: boolean;
+}, maxPostChars: number): ContentBlock[];
+/** Render a hit/timeout/terminal wait outcome. */
+export declare function renderBoardWait(value: {
+    outcome: string;
+    entries: readonly SwarmBoardPost[];
+    offset: number;
+    note?: string;
+}): ContentBlock[];
+/** Render the final spawn result with conclusions, digest, and synthesis. */
+export declare function renderSpawnSwarm(value: SpawnSwarmResult): ContentBlock[];
+//# sourceMappingURL=tool-schemas.d.ts.map

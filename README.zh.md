@@ -1,0 +1,118 @@
+---
+description: "面向 DeepSeek Harness 0.3 的并行子代理集群插件：耐久共享协作板、等待、摘要与可选合成报告。"
+---
+
+# @snnh/dsh-swarm
+
+面向 DeepSeek Harness 0.3 的 Host 插件：用同一个提示词模板并行派生一组子代理，通过耐久的共享协作板互相协作，等待队友输入（不额外消耗 LLM 轮次），并可选地通过一次无工具合成调用合并结论。工具集合参考 Open Web Code 的 A4 Swarm 工作流，并适配 DSH 子代理、按 Agent 作用域注入工具、storageDomain 与角色/模型路由。
+
+## 安装
+
+要求 DSH 0.3.x（基于 `0.3.0-rc.3` 开发与测试；peer 接受 `>=0.3.0-rc.1`）与 Node.js 24 及以上。
+
+```sh
+dsh plugin --profile <profile> add @snnh/dsh-swarm
+```
+
+源码开发时先用 `DSH_CHECKOUT=/path/to/deepseek-harness npm run link:dev` 关联依赖，然后通过 **Plugins > Add plugin**（或 `plugin_manager` 的 `install_bundle`）安装本地包目录。bundle patch 插入一行：
+
+```yaml
+- id: swarm
+  name: '@snnh/dsh-swarm'
+  config: {}
+```
+
+标准 `base` 组合已提供 `subagents`、`agents`、`tools`、`storage`、`storage-domain` 与 `spawn` 子代理提供方。若改配其他子代理提供方，必须是本地 continuable 提供方。已验证基线为 DSH 0.3.0-rc.3；更新的 0.3.x 版本可能调整这些 seam。
+
+## 工具
+
+| 工具 | 可见范围 | 作用 |
+|---|---|---|
+| `spawn_swarm` | 编排者 | 按模板启动 2–`maxMembers` 个成员，收集有序结论，并返回广播协作板摘要与可选合成。 |
+| `swarm_board_post` | 仅活跃 swarm 成员 | 发布广播或私聊 findings、questions、requests、blockers、progress、decisions。 |
+| `swarm_board_read` | 仅活跃 swarm 成员 | 读取协作板，支持增量 `since` 与 `kind`、`from`、`to`、`mine` 过滤。 |
+| `swarm_wait` | 仅活跃 swarm 成员 | 等待发给自己的私聊/@提及、任意其他成员帖子，或指定成员；目标进入终态时提前返回。 |
+
+协作板工具注册在 `AgentToolRegistry` 中，只对活跃 swarm 的实时成员可见；编排者、无关 Agent 与恢复后的非成员子代理不可见。
+
+### `spawn_swarm`
+
+`prompt_template` 必须包含 `{{item}}`；每项替换占位符后必须得到互不相同的提示词。items 可以是字符串，也可以是包含 `task`、可选 `name`、可选 `agent_preset`，以及 `role` 或 `provider` + `model` + 可选 `reasoning_effort` 的对象。单项路由会整体替换调用级路由。接受 2 到 `maxMembers` 项。
+
+成员按 `maxConcurrentMembers` 并发启动。若 Host 子代理树容量已满导致 `ACTIVATION_LIMIT_REACHED`，插件会在容量释放后重试，因此大批量只会排队而不会直接失败。返回给编排者的只有成员最终结论（受 `maxConclusionChars` 限制，截断会标注）、广播协作板摘要与可选合成报告。单个成员失败会被隔离；全部成员失败时工具以 `SWARM_ALL_FAILED` 失败。
+
+成员收到的耐久初始任务包含 swarm id、位置、成员表（角色、模型、任务摘要）、协作板工作流和填充后的提示词。不新增 system prompt 段；成员初始任务与协作板工具结果都是普通的已记录子会话内容。
+
+### 路由与预设
+
+- 省略路由字段时继承父 Agent 模型；未指定路由且不是显式路由时，`defaultRole` 生效。
+- `role` 通过已安装的 `@snnh/dsh-role-config` Host 服务（`ctx.modelRoles`）解析。未安装 role-config 或角色不存在时在启动任何成员前失败。
+- 显式 `provider` + `model` 遵循 Host 的 `subagentModelSelection` 策略：未启用选择时只允许父路由，启用时按实时白名单授权。
+- `agent_preset` 在配置的子代理提供方支持 `agentPreset` 且挂载了 `agent-presets` 服务时，为成员选择 DSH Agent 预设（默认取插件 `agentPreset`，否则继承父组合）。
+- `reasoning_effort` 需要显式 `provider` + `model`，并在 LLM 服务可用时预先校验。
+
+### 协作板
+
+每次 swarm 在 `swarm_board` storage domain（`boards` 表，zod 校验）中拥有一个耐久记录。成员表记录名字、预设、角色、provider/model、任务摘要和生命周期状态；帖子记录 id、从 1 开始的序号偏移、时间戳、作者、kind、可选接收者、优先级和可选 `replyTo`。
+
+- **可见性**：广播对所有成员可见；私聊（`to=<member>`）仅发送者与接收者可见；自己发的帖子始终可见。
+- **@提及**：`@<member>` 只在完整成员名边界匹配，因此 `@reader-2` 不会提及 `reader`。
+- **优先段**：一次读取匹配到超过 `boardAggregateThreshold` 条可见帖子时，旧广播按成员与 kind 聚合，旧私聊与发给查看者的 @提及保留原文进入优先段。最近条目受 `boardRecentPosts` 与 `boardMaxBytes` 限制。
+- **摘要隐私**：`spawn_swarm` 返回的摘要只包含广播，私聊永远不会进入编排者摘要；决策与阻塞项置顶，并带最近广播。
+- **耐久性**：写入走 storage-domain 写链，失败时明确报错（`SWARM_BOARD_WRITE_FAILED`）而不是静默丢弃。协作板可跨插件重载与存储重开持久化。实时成员关系、工具可见范围与进行中的 `spawn_swarm` 调用仅存在于当前 Host 进程：Host 重启会像通常一样中断活跃子代理，协作板记录保留在存储中供检查。
+
+### 等待
+
+`swarm_wait` 通过进程内通知等待协作板变化，不使用文件 watch 或轮询循环。默认最多等待 `defaultWaitTimeoutSeconds` 秒，接收发给调用者的私聊或 @提及；`from=<member>` 等待指定成员，并在该成员已 completed/failed/aborted 且没有新帖时提前返回 `terminal`；`any` 在任意其他成员发帖时唤醒。`timeoutSeconds` 上限为 `maxWaitTimeoutSeconds`。传入上次读取/等待得到的 `since`；省略时从当前协作板末尾开始。取消会以 `AbortError`（`ABORTED`）拒绝。等待不消耗额外 LLM 轮次，但仍占用成员子代理并发槽位。
+
+### 合成
+
+传入 `synthesize: {}`（或路由字段）会在所有成员结束后额外执行一次无工具 LLM 调用。输入包含任务模板、成员结论与广播协作板摘要，要求输出按成员与模型归因的 Key findings / Disagreements / Risks / Decisions / Todos。路由使用 synthesize 的 role/provider/model 字段（遵循相同策略），省略时使用父路由。合成失败会保留原始结论并显示失败说明，不会拖垮整次 swarm；取消仍会中止工具。
+
+## 配置
+
+默认值来自插件 Config schema；直接调用 `apply()` 时校验相同边界并抛出 `SWARM_CONFIG_INVALID`。
+
+| 字段 | 默认值 | 说明 |
+|---|---|---|
+| `enabled` | `true` | 为 true 时注册 swarm 工具。 |
+| `provider` | `spawn` | 成员使用的本地 continuable 子代理提供方。 |
+| `maxMembers` | `16` | 单次 `spawn_swarm` 最大条目数（2–64）。 |
+| `maxConcurrentMembers` | `4` | 单次调用同时启动的成员上限（1–64），超出排队等待容量。 |
+| `maxPostChars` | `500` | 单条协作板帖保留的最大字符数（1–4000）。 |
+| `maxConclusionChars` | `64000` | 单个成员结论保留的最大字符数（1–1000000）。 |
+| `defaultWaitTimeoutSeconds` | `120` | `swarm_wait` 默认超时秒数（1–3600）。 |
+| `maxWaitTimeoutSeconds` | `300` | `swarm_wait` 超时上限秒数（1–3600），不得小于默认值。 |
+| `boardRecentPosts` | `50` | 聚合前保留的最近可见条目数（1–500）。 |
+| `boardMaxBytes` | `8192` | 单次读取的条目序列化字节预算（256–1048576）。 |
+| `boardAggregateThreshold` | `80` | 匹配可见帖子超过该数量时聚合旧条目。 |
+| `boardAggregateBytes` | `4096` | 旧广播聚合段的字节预算。 |
+| `boardPriorityPosts` | `20` | 优先段保留的旧私聊/@提及条数上限（0–500）。 |
+| `boardDigestPinned` | `5` | 摘要中决策与阻塞项各自置顶条数上限（0–100）。 |
+| `boardDigestTail` | `3` | 摘要中最近广播条数上限（0–100）。 |
+| `digestEntryChars` | `120` | 摘要与聚合单条最大字符数（20–2000）。 |
+| `taskExcerptChars` | `80` | 成员表中每个任务摘要最大字符数（16–2000）。 |
+| `defaultRole` | 未设置 | 成员未给 role 或显式路由时使用的默认角色 id。 |
+| `agentPreset` | 未设置 | 成员默认 DSH Agent 预设；省略则继承父组合。 |
+| `synthesisEnabled` | `true` | 是否允许 `spawn_swarm` 请求可选合成轮。 |
+
+## 已知限制
+
+- **实时状态仅限当前进程**：协作板记录保存在 storage domain，但活跃成员关系、成员工具作用域与容量等待器只存在于当前 Host 进程。Host 重启会中断活跃成员；恢复后的非成员子代理不会重新获得协作板工具。
+- **首版无 Web UI 与会话开关**：仅注册 Host 工具，不提供 Swarm 面板、卡片、输入区徽标或会话级开关；通过 `cordis.yml` 配置插件行。
+- **无逐成员最大轮数**：DSH 0.3 子代理不提供按子节点限制模型步数的接口；轮次预算需由 runtime governor 或预设策略控制。
+- **提供方能力**：成员需要本地 continuable 提供方；显式路由需要提供方支持 `agentOptions`，预设需要支持 `agentPreset`。
+- **单记录协作板**：一次 swarm 的协作板是一个存储记录，超大协作板会产生整记录写开销；请合理设置聚合上限并保持帖子简洁。
+- **私聊仍记录在子会话日志中**：编排者摘要排除私聊，但成员自己的工具调用与结果仍按模型可见历史要求保留在其会话日志中。
+- **无跨 swarm 协作板**：每次 `spawn_swarm` 调用拥有独立的协作板与成员表。
+
+## 开发
+
+```sh
+DSH_CHECKOUT=/path/to/deepseek-harness npm run link:dev
+npm run typecheck
+npm test
+npm run build
+```
+
+构建产物 `lib/` 随仓库提交并发布。许可证：MIT。
