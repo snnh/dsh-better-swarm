@@ -1,4 +1,4 @@
-/** Pure Client projections for the Session panel Swarm activity. @module @snnh/dsh-swarm/client/swarm-activities */
+/** Pure Client projections for the Session panel Swarm activity. @module @snnh/dsh-better-swarm/client/swarm-activities */
 import type { SessionPanelActivityItem } from '@deepseek-ai/dsh-client-ui-session-panel/client'
 import type { SwarmBoardSnapshot, SwarmMemberSnapshot, SwarmProjectionView } from '../swarm-types.ts'
 import type { SwarmKey } from './locales.ts'
@@ -24,9 +24,10 @@ const statusKeys: Record<SwarmMemberSnapshot['status'], SwarmKey> = {
   aborted: 'activity.status.aborted',
 }
 
-/** Localized member status label. */
-export function memberStatusLabel(status: SwarmMemberSnapshot['status'], t: SwarmTranslate): string {
-  return t(statusKeys[status])
+/** Localized member status label; unknown persisted statuses fall back to localized "unknown". */
+export function memberStatusLabel(status: string, t: SwarmTranslate): string {
+  const key = statusKeys[status as keyof typeof statusKeys]
+  return key === undefined ? t('activity.status.unknown') : t(key)
 }
 
 const kindKeys: Record<SwarmBoardSnapshot['posts'][number]['kind'], SwarmKey> = {
@@ -99,7 +100,9 @@ export function swarmActivities(view: SwarmProjectionView | undefined, t: SwarmT
     if (firstTask !== undefined && firstTask.length > 0) description.push(t('activity.task', { task: clipText(firstTask, 120) }))
     description.push(t('activity.postsCount', { count: board.posts.length }))
     if (board.synthesis !== undefined) {
-      description.push(board.synthesis.status === 'completed' ? t('activity.synthesis') : t('activity.synthesisFailed', { message: clipText(board.synthesis.error ?? 'unknown error', 120) }))
+      description.push(board.synthesis.status === 'completed'
+        ? t('activity.synthesis')
+        : t('activity.synthesisFailed', { message: clipText(board.synthesis.error ?? t('activity.unknownError'), 120) }))
     }
     items.push({
       id: board.id,

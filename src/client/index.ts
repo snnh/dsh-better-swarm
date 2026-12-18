@@ -1,4 +1,4 @@
-/** Swarm Client plugin: mode switch, Session panel activity, and tool cards. @module @snnh/dsh-swarm/client */
+/** Swarm Client plugin: mode switch, Session panel activity, and tool cards. @module @snnh/dsh-better-swarm/client */
 import type { Context as ClientContext } from '@deepseek-ai/cordis'
 import type { TranslateNS } from '@deepseek-ai/dsh-client-ui-slots/client'
 import type {} from '@deepseek-ai/dsh-client-locale/client'
@@ -13,8 +13,8 @@ import type { SessionId } from '@deepseek-ai/dsh-session/types'
 import { en, zh, NS } from './locales.ts'
 import type { SwarmKey } from './locales.ts'
 import { SwarmBoardToolRow } from './SwarmBoardToolRow.tsx'
-import { SwarmModeToggle } from './SwarmModeToggle.tsx'
-import type { SwarmModeInjected } from './SwarmModeToggle.tsx'
+import { SwarmModePane, SwarmModeToggle } from './SwarmModeToggle.tsx'
+import type { SwarmModePaneInjected } from './SwarmModeToggle.tsx'
 import { SwarmActivityContent, SwarmActivityIcon } from './SwarmPanel.tsx'
 import { SwarmToolCard } from './SwarmToolCard.tsx'
 import { swarmActivities } from './swarm-activities.ts'
@@ -31,7 +31,7 @@ declare module '@deepseek-ai/dsh-client-ui-slots/client' {
 export const inject = ['slots', 'locale']
 
 /**
- * Mount the Swarm Client UI: model-menu switch, Session panel activity, and tool cards.
+ * Mount the Swarm Client UI: model-menu switch and pane, Session panel activity, and tool cards.
  * @param ctx - browser plugin context with slots and locale services.
  */
 export function apply(ctx: ClientContext): void {
@@ -49,16 +49,23 @@ export function apply(ctx: ClientContext): void {
     const selectSwarmMode = async (sessionId: SessionId, enabled: boolean): Promise<string | null> => {
       const result = await scope.remote.commands.execute(sessionId, `/swarm ${enabled ? 'on' : 'off'}`, [])
       if (!result.ok) return result.error.message
-      if (result.value === undefined) return 'The /swarm command is not available in this session.'
-      if (result.value.result.kind === 'error') return result.value.result.text ?? 'The /swarm command failed.'
+      if (result.value === undefined) return t('mode.unavailable')
+      if (result.value.result.kind === 'error') return result.value.result.text ?? t('mode.commandFailed')
       return null
     }
     scope.slots.inject('conversation.input.model.options', () => scope.slots.register({
       name: 'conversation.input.model.options',
       id: 'swarm',
       locale: NS,
-      inject: (): SwarmModeInjected => ({ selectSwarmMode }),
     }, SwarmModeToggle))
+    scope.slots.inject('conversation.input.model.pane', () => scope.slots.register({
+      name: 'conversation.input.model.pane',
+      key: 'swarm',
+      locale: NS,
+      inject: (sessionId): SwarmModePaneInjected => ({
+        selectSwarmMode: enabled => selectSwarmMode(sessionId, enabled),
+      }),
+    }, SwarmModePane))
   })
 
   ctx.inject(['sessions', 'sessionPanelActivities'], (scope) => {

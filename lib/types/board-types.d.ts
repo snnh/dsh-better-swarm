@@ -1,4 +1,4 @@
-/** Durable board records and storage domain declaration. @module @snnh/dsh-swarm/board-types */
+/** Durable board records and storage domain declaration. @module @snnh/dsh-better-swarm/board-types */
 import { z } from 'zod';
 import type { Domain } from '@deepseek-ai/dsh-storage-domain';
 export { SWARM_BOARD_KINDS, SWARM_MEMBER_STATUSES, SWARM_POST_PRIORITIES, isSwarmBoardKind } from './swarm-types.ts';

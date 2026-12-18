@@ -1,4 +1,4 @@
-/** Member and synthesis route resolution over DSH model roles and delegation policy. @module @snnh/dsh-swarm/routing */
+/** Member and synthesis route resolution over DSH model roles and delegation policy. @module @snnh/dsh-better-swarm/routing */
 import type { Context } from '@deepseek-ai/cordis'
 import type { Agent, AgentOptions } from '@deepseek-ai/dsh-agent'
 import { ReasoningEffortId } from '@deepseek-ai/dsh-llm'
@@ -102,21 +102,27 @@ function assertExplicitRouteAllowed(ctx: Context, parentOptions: AgentOptions, p
 }
 
 async function preflightRoute(ctx: Context, route: ResolvedRoute, signal: AbortSignal): Promise<void> {
+  signal.throwIfAborted()
   const llm = ctx.get('llm')
-  if (llm === undefined) return
+  if (llm === undefined) {
+    throw new ToolContextUnavailableError('spawn_swarm route preflight requires the LLM service')
+  }
   await llm.resolveCallConfig({
     provider: route.provider,
     model: route.model,
     ...(route.reasoningEffort === undefined ? {} : { reasoningEffort: route.reasoningEffort }),
   }, signal)
+  signal.throwIfAborted()
 }
 
 async function resolveRoleRoute(ctx: Context, role: string, signal: AbortSignal): Promise<ResolvedRoute> {
+  signal.throwIfAborted()
   const service = asService<ModelRoleServiceLike>(ctx, 'modelRoles', ['resolveRole'])
   if (service === undefined) {
     throw new SwarmError('SWARM_ROLE_UNAVAILABLE', `role "${role}" requires @snnh/dsh-role-config; omit role or install role-config`)
   }
   const resolved = await service.resolveRole(role)
+  signal.throwIfAborted()
   if (resolved === undefined) {
     throw new SwarmError('SWARM_ROLE_UNAVAILABLE', `model role "${role}" is not configured or has no available member; omit role or configure it in role-config`)
   }
@@ -163,6 +169,7 @@ export async function resolveMemberRoute(
   config: ResolvedConfig,
   signal: AbortSignal,
 ): Promise<MemberRoute> {
+  signal.throwIfAborted()
   assertPairing(request, true)
   const role = nonEmpty(request.role) ?? (nonEmpty(request.provider) === undefined ? config.defaultRole : undefined)
   const provider = nonEmpty(request.provider)
@@ -171,15 +178,19 @@ export async function resolveMemberRoute(
   const parentOptions = parentAgentOptionsForDelegation(parent)
   if (role !== undefined) {
     const route = await resolveRoleRoute(ctx, role, signal)
+    signal.throwIfAborted()
     return { route, agentOptions: childOptions(parentOptions, route) }
   }
   if (provider !== undefined && model !== undefined) {
     assertExplicitRouteAllowed(ctx, parentOptions, provider, model)
     const route = routeFromParts(provider, model, effort, undefined)
     await preflightRoute(ctx, route, signal)
+    signal.throwIfAborted()
     return { route, agentOptions: childOptions(parentOptions, route) }
   }
-  return { route: parentRoute(parent, parentOptions) }
+  const inherited = parentRoute(parent, parentOptions)
+  await preflightRoute(ctx, inherited, signal)
+  return { route: inherited }
 }
 
 /**
@@ -196,6 +207,7 @@ export async function resolveSynthesisRoute(
   request: RouteRequest,
   signal: AbortSignal,
 ): Promise<ResolvedRoute> {
+  signal.throwIfAborted()
   assertPairing(request, true)
   const role = nonEmpty(request.role)
   const provider = nonEmpty(request.provider)
@@ -207,9 +219,11 @@ export async function resolveSynthesisRoute(
     assertExplicitRouteAllowed(ctx, parentOptions, provider, model)
     const route = routeFromParts(provider, model, effort, undefined)
     await preflightRoute(ctx, route, signal)
+    signal.throwIfAborted()
     return route
   }
   const derived = parentRoute(parent, parentOptions)
   await preflightRoute(ctx, derived, signal)
+  signal.throwIfAborted()
   return derived
 }

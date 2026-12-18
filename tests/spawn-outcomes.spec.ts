@@ -163,4 +163,75 @@ describe('spawn_swarm outcomes', () => {
     expect(loopRequests).toBeLessThanOrEqual(2)
     expect(value.members[1]).toMatchObject({ status: 'completed', conclusion: 'fine result' })
   })
+
+  it('fails with SWARM_ALL_FAILED and skips synthesis when every member is aborted', async () => {
+    let synthesisCalls = 0
+    let harness: Awaited<ReturnType<typeof setupSwarm>>
+    harness = await setupSwarm({
+      handler: (options) => {
+        if (options.purpose === 'swarm-synthesis') {
+          synthesisCalls += 1
+          return textResponse('should not run')
+        }
+        const child = harness.ctx.agents.list().find(agent => agent.id !== harness.parent.id)
+        if (child !== undefined) child.cancel({ kind: 'user' })
+        return textResponse('late')
+      },
+    })
+    const result = await harness.call('spawn_swarm', {
+      prompt_template: 'Run {{item}}',
+      items: ['TASK-A', 'TASK-B'],
+      synthesize: {},
+    })
+    expect(result.isError).toBe(true)
+    if (!result.isError) throw new Error('expected all-aborted failure')
+    expect(result.error.info?.name).toBe('SwarmError')
+    expect(result.error.info?.code).toBe('SWARM_ALL_FAILED')
+    expect(result.error.message).toContain('all 2 swarm members failed')
+    expect(result.error.message).toContain('aborted')
+    expect(synthesisCalls).toBe(0)
+  })
+
+  it('caps the synthesis report and marks it truncated', async () => {
+    const harness = await setupSwarm({
+      config: { maxSynthesisChars: 10 },
+      handler: (options) => {
+        if (options.purpose === 'swarm-synthesis') return textResponse('0123456789abcdefghij')
+        return textResponse('member conclusion')
+      },
+    })
+    const result = await harness.call('spawn_swarm', {
+      prompt_template: 'Run {{item}}',
+      items: ['TASK-A', 'TASK-B'],
+      synthesize: {},
+    })
+    expect(result.isError).toBe(false)
+    if (result.isError) throw new Error(toolResultText(result))
+    const value = result.value as { synthesis?: { status: string; report?: string; truncated?: boolean } }
+    expect(value.synthesis?.status).toBe('completed')
+    expect(value.synthesis?.report?.length).toBeLessThanOrEqual(10)
+    expect(value.synthesis?.report?.endsWith('…')).toBe(true)
+    expect(value.synthesis?.truncated).toBe(true)
+  })
+
+  it('bounds the complete rendered spawn output within maxOutputChars for tiny budgets', async () => {
+    const harness = await setupSwarm({
+      config: { maxOutputChars: 256, maxConclusionChars: 1000 },
+      handler: () => textResponse('结论'.repeat(200)),
+    })
+    const result = await harness.call('spawn_swarm', {
+      prompt_template: 'Run {{item}}',
+      items: [{ task: 'TASK-A', name: 'alpha' }, { task: 'TASK-B', name: 'beta' }],
+    })
+    expect(result.isError).toBe(false)
+    if (result.isError) throw new Error(toolResultText(result))
+    const text = toolResultText(result)
+    expect(text.length).toBeLessThanOrEqual(256)
+    expect(text.length).toBeGreaterThan(0)
+    const value = result.value as { members: Array<{ conclusion?: string; conclusionTruncated?: boolean }> }
+    for (const member of value.members) {
+      expect(member.conclusion?.length ?? 0).toBeLessThanOrEqual(256)
+      if (member.conclusionTruncated === true) expect(member.conclusion?.endsWith('…')).toBe(true)
+    }
+  })
 })

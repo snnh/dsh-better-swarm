@@ -1,4 +1,4 @@
-/** Deployment configuration for the swarm plugin. @module @snnh/dsh-swarm/config */
+/** Deployment configuration for the swarm plugin. @module @snnh/dsh-better-swarm/config */
 import z from '@deepseek-ai/schemastery'
 import { SwarmError } from './error.ts'
 
@@ -28,6 +28,10 @@ export interface Config {
   boardRecentPosts?: number
   /** Serialized entry byte budget for one board read; defaults to 8192, range 256–1048576. */
   boardMaxBytes?: number
+  /** Maximum matching entries returned by one `swarm_wait`; defaults to 50, range 1–500. */
+  boardWaitPosts?: number
+  /** Byte budget for matching entries returned by one `swarm_wait`; defaults to 8192, range 256–1048576. */
+  boardWaitMaxBytes?: number
   /** Visible entry count above which older broadcast posts are aggregated; defaults to 80, range 1–100000. */
   boardAggregateThreshold?: number
   /** Byte budget for the aggregated old-broadcast section; defaults to 4096, range 256–1048576. */
@@ -38,6 +42,8 @@ export interface Config {
   boardDigestPinned?: number
   /** Maximum recent broadcast posts shown in the board digest; defaults to 3, range 0–100. */
   boardDigestTail?: number
+  /** Total UTF-8 byte budget for the broadcast board digest; defaults to 4096, range 256–1048576. */
+  boardDigestBytes?: number
   /** Maximum characters per entry in the board digest; defaults to 120, range 20–2000. */
   digestEntryChars?: number
   /** Maximum characters of each member task shown in the roster; defaults to 80, range 16–2000. */
@@ -46,6 +52,12 @@ export interface Config {
   defaultRole?: string
   /** Default DSH agent preset for members; omitted joins the parent composition. */
   agentPreset?: string
+  /** Delegation depth limit for members; omitted inherits the host subagent default, range 0..MAX_SAFE_INTEGER or `provider-managed`. */
+  maxDepth?: number | 'provider-managed'
+  /** Total character budget for one rendered `spawn_swarm` output; defaults to 16000, range 256–1000000. */
+  maxOutputChars?: number
+  /** Maximum characters kept from the synthesis report; defaults to 32000, range 1–1000000. */
+  maxSynthesisChars?: number
   /** Whether `spawn_swarm` may request the optional no-tool synthesis round; defaults to true. */
   synthesisEnabled?: boolean
 }
@@ -64,15 +76,21 @@ export interface ResolvedConfig {
   readonly maxWaitTimeoutSeconds: number
   readonly boardRecentPosts: number
   readonly boardMaxBytes: number
+  readonly boardWaitPosts: number
+  readonly boardWaitMaxBytes: number
   readonly boardAggregateThreshold: number
   readonly boardAggregateBytes: number
   readonly boardPriorityPosts: number
   readonly boardDigestPinned: number
   readonly boardDigestTail: number
+  readonly boardDigestBytes: number
   readonly digestEntryChars: number
   readonly taskExcerptChars: number
   readonly defaultRole?: string
   readonly agentPreset?: string
+  readonly maxDepth?: number | 'provider-managed'
+  readonly maxOutputChars: number
+  readonly maxSynthesisChars: number
   readonly synthesisEnabled: boolean
 }
 
@@ -90,15 +108,21 @@ export const Config: z<Config> = z.object({
   maxWaitTimeoutSeconds: z.number().step(1).min(1).max(3600).default(300),
   boardRecentPosts: z.number().step(1).min(1).max(500).default(50),
   boardMaxBytes: z.number().step(1).min(256).max(1_048_576).default(8192),
+  boardWaitPosts: z.number().step(1).min(1).max(500).default(50),
+  boardWaitMaxBytes: z.number().step(1).min(256).max(1_048_576).default(8192),
   boardAggregateThreshold: z.number().step(1).min(1).max(100_000).default(80),
   boardAggregateBytes: z.number().step(1).min(256).max(1_048_576).default(4096),
   boardPriorityPosts: z.number().step(1).min(0).max(500).default(20),
   boardDigestPinned: z.number().step(1).min(0).max(100).default(5),
   boardDigestTail: z.number().step(1).min(0).max(100).default(3),
+  boardDigestBytes: z.number().step(1).min(256).max(1_048_576).default(4096),
   digestEntryChars: z.number().step(1).min(20).max(2000).default(120),
   taskExcerptChars: z.number().step(1).min(16).max(2000).default(80),
   defaultRole: z.string().min(1),
   agentPreset: z.string().min(1),
+  maxDepth: z.union([z.natural().max(Number.MAX_SAFE_INTEGER), z.const('provider-managed' as const)]),
+  maxOutputChars: z.number().step(1).min(256).max(1_000_000).default(16_000),
+  maxSynthesisChars: z.number().step(1).min(1).max(1_000_000).default(32_000),
   synthesisEnabled: z.boolean().default(true),
 })
 
@@ -134,6 +158,7 @@ export function resolveConfig(config: Config = {}): ResolvedConfig {
   }
   const defaultRole = nonEmpty('defaultRole', config.defaultRole)
   const agentPreset = nonEmpty('agentPreset', config.agentPreset)
+  const maxDepth = validateMaxDepth(config.maxDepth)
   const memberMaxTurns = config.memberMaxTurns === undefined
     ? undefined
     : boundedInteger('memberMaxTurns', config.memberMaxTurns, 1, 1, 1000)
@@ -150,15 +175,29 @@ export function resolveConfig(config: Config = {}): ResolvedConfig {
     maxWaitTimeoutSeconds,
     boardRecentPosts: boundedInteger('boardRecentPosts', config.boardRecentPosts, 50, 1, 500),
     boardMaxBytes: boundedInteger('boardMaxBytes', config.boardMaxBytes, 8_192, 256, 1_048_576),
+    boardWaitPosts: boundedInteger('boardWaitPosts', config.boardWaitPosts, 50, 1, 500),
+    boardWaitMaxBytes: boundedInteger('boardWaitMaxBytes', config.boardWaitMaxBytes, 8_192, 256, 1_048_576),
     boardAggregateThreshold: boundedInteger('boardAggregateThreshold', config.boardAggregateThreshold, 80, 1, 100_000),
     boardAggregateBytes: boundedInteger('boardAggregateBytes', config.boardAggregateBytes, 4_096, 256, 1_048_576),
     boardPriorityPosts: boundedInteger('boardPriorityPosts', config.boardPriorityPosts, 20, 0, 500),
     boardDigestPinned: boundedInteger('boardDigestPinned', config.boardDigestPinned, 5, 0, 100),
     boardDigestTail: boundedInteger('boardDigestTail', config.boardDigestTail, 3, 0, 100),
+    boardDigestBytes: boundedInteger('boardDigestBytes', config.boardDigestBytes, 4_096, 256, 1_048_576),
     digestEntryChars: boundedInteger('digestEntryChars', config.digestEntryChars, 120, 20, 2000),
     taskExcerptChars: boundedInteger('taskExcerptChars', config.taskExcerptChars, 80, 16, 2000),
     ...(defaultRole === undefined ? {} : { defaultRole }),
     ...(agentPreset === undefined ? {} : { agentPreset }),
+    ...(maxDepth === undefined ? {} : { maxDepth }),
+    maxOutputChars: boundedInteger('maxOutputChars', config.maxOutputChars, 16_000, 256, 1_000_000),
+    maxSynthesisChars: boundedInteger('maxSynthesisChars', config.maxSynthesisChars, 32_000, 1, 1_000_000),
     synthesisEnabled: config.synthesisEnabled ?? true,
   }
+}
+
+function validateMaxDepth(value: number | 'provider-managed' | undefined): number | 'provider-managed' | undefined {
+  if (value === undefined || value === 'provider-managed') return value
+  if (!Number.isSafeInteger(value) || value < 0) {
+    throw new SwarmError('SWARM_CONFIG_INVALID', `swarm: maxDepth must be a non-negative integer or "provider-managed", got ${String(value)}`)
+  }
+  return value
 }

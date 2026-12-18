@@ -1,4 +1,4 @@
-/** Pure board read, digest, aggregation, and wait selection. @module @snnh/dsh-swarm/board-logic */
+/** Pure board read, digest, aggregation, and wait selection. @module @snnh/dsh-better-swarm/board-logic */
 import type { ResolvedConfig } from './config.ts';
 import type { BoardReadResult } from './board-format.ts';
 import type { SwarmBoardKind, SwarmBoardPost, SwarmBoardRecord } from './board-types.ts';
@@ -30,7 +30,7 @@ export interface BoardWaitOptions {
     readonly timeoutSeconds?: number;
 }
 /**
- * Derive the visible board window from one durable record.
+ * Derive the visible board window from one durable record within the configured total byte budget.
  * @param record - durable board state.
  * @param options - viewer, filters, and incremental offset.
  * @param config - resolved board limits.
@@ -38,10 +38,10 @@ export interface BoardWaitOptions {
  */
 export declare function readBoardState(record: SwarmBoardRecord, options: BoardReadOptions, config: ResolvedConfig): BoardReadResult;
 /**
- * Build the broadcast-only board digest delivered to the orchestrator. Private posts are omitted.
+ * Build the broadcast-only board digest delivered to the orchestrator within the total digest byte budget.
  * @param record - durable board state.
  * @param config - resolved digest limits.
- * @returns the digest, or undefined when the board has no broadcast posts.
+ * @returns the bounded digest, or undefined when the board has no broadcast posts.
  */
 export declare function digestBoardState(record: SwarmBoardRecord, config: ResolvedConfig): string | undefined;
 /**
@@ -51,4 +51,22 @@ export declare function digestBoardState(record: SwarmBoardRecord, config: Resol
  * @returns matching posts from other members; terminal state is checked by the caller.
  */
 export declare function findWaitHits(record: SwarmBoardRecord, options: BoardWaitOptions): SwarmBoardPost[];
+/**
+ * Bound wait hits by count and total UTF-8 byte budget.
+ * @param hits - matching posts in board order.
+ * @param config - resolved wait limits.
+ * @param offset - offset value included in the rendered wait footer.
+ * @returns retained entries and an optional truncation note.
+ */
+export declare function selectWaitHits(hits: readonly SwarmBoardPost[], config: ResolvedConfig, offset: number): {
+    entries: SwarmBoardPost[];
+    note?: string;
+};
+/**
+ * Bound a non-hit wait result so its rendered note stays within the wait budget.
+ * @param result - timeout or terminal wait result.
+ * @param config - resolved wait limits.
+ * @returns the result with its note clipped to the byte budget.
+ */
+export declare function boundWaitResult(result: BoardWaitResult, config: ResolvedConfig): BoardWaitResult;
 //# sourceMappingURL=board-logic.d.ts.map

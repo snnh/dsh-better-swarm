@@ -1,4 +1,4 @@
-/** Per-session Swarm mode resolution, persistence, and the `/swarm` command. @module @snnh/dsh-swarm/session-mode */
+/** Per-session Swarm mode resolution, persistence, and the `/swarm` command. @module @snnh/dsh-better-swarm/session-mode */
 import type { Context } from '@deepseek-ai/cordis';
 import type { Agent } from '@deepseek-ai/dsh-agent';
 import type { Session } from '@deepseek-ai/dsh-session';

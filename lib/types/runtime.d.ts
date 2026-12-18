@@ -2,6 +2,7 @@
 export declare class SwarmRuntime {
     private readonly controller;
     private readonly tasks;
+    private disposing;
     /** Cancellation owned by the plugin lifetime. */
     get signal(): AbortSignal;
     /**

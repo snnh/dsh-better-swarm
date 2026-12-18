@@ -1,4 +1,4 @@
-/** Browser-safe swarm vocabulary shared by Host projections and Client UI. @module @snnh/dsh-swarm/swarm-types */
+/** Browser-safe swarm vocabulary shared by Host projections and Client UI. @module @snnh/dsh-better-swarm/swarm-types */
 /** Collaboration kinds a member can attach to a board post. */
 export declare const SWARM_BOARD_KINDS: readonly ['finding', 'question', 'request', 'blocker', 'progress', 'decision'];
 /** Collaboration kind of one board post. */

@@ -1,4 +1,4 @@
-/** Durable board service over the storage domain, with wait notifications. @module @snnh/dsh-swarm/board */
+/** Durable board service over the storage domain, with wait notifications. @module @snnh/dsh-better-swarm/board */
 import type { ResolvedConfig } from './config.ts';
 import type { BoardReadOptions, BoardWaitOptions, BoardWaitResult } from './board-logic.ts';
 import type { BoardReadResult } from './board-format.ts';

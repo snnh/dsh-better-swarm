@@ -1,4 +1,4 @@
-/** Deployment configuration for the swarm plugin. @module @snnh/dsh-swarm/config */
+/** Deployment configuration for the swarm plugin. @module @snnh/dsh-better-swarm/config */
 import z from '@deepseek-ai/schemastery';
 /** Deployment-facing swarm settings as accepted from `cordis.yml`. */
 export interface Config {
@@ -26,6 +26,10 @@ export interface Config {
     boardRecentPosts?: number;
     /** Serialized entry byte budget for one board read; defaults to 8192, range 256–1048576. */
     boardMaxBytes?: number;
+    /** Maximum matching entries returned by one `swarm_wait`; defaults to 50, range 1–500. */
+    boardWaitPosts?: number;
+    /** Byte budget for matching entries returned by one `swarm_wait`; defaults to 8192, range 256–1048576. */
+    boardWaitMaxBytes?: number;
     /** Visible entry count above which older broadcast posts are aggregated; defaults to 80, range 1–100000. */
     boardAggregateThreshold?: number;
     /** Byte budget for the aggregated old-broadcast section; defaults to 4096, range 256–1048576. */
@@ -36,6 +40,8 @@ export interface Config {
     boardDigestPinned?: number;
     /** Maximum recent broadcast posts shown in the board digest; defaults to 3, range 0–100. */
     boardDigestTail?: number;
+    /** Total UTF-8 byte budget for the broadcast board digest; defaults to 4096, range 256–1048576. */
+    boardDigestBytes?: number;
     /** Maximum characters per entry in the board digest; defaults to 120, range 20–2000. */
     digestEntryChars?: number;
     /** Maximum characters of each member task shown in the roster; defaults to 80, range 16–2000. */
@@ -44,6 +50,12 @@ export interface Config {
     defaultRole?: string;
     /** Default DSH agent preset for members; omitted joins the parent composition. */
     agentPreset?: string;
+    /** Delegation depth limit for members; omitted inherits the host subagent default, range 0..MAX_SAFE_INTEGER or `provider-managed`. */
+    maxDepth?: number | 'provider-managed';
+    /** Total character budget for one rendered `spawn_swarm` output; defaults to 16000, range 256–1000000. */
+    maxOutputChars?: number;
+    /** Maximum characters kept from the synthesis report; defaults to 32000, range 1–1000000. */
+    maxSynthesisChars?: number;
     /** Whether `spawn_swarm` may request the optional no-tool synthesis round; defaults to true. */
     synthesisEnabled?: boolean;
 }
@@ -61,15 +73,21 @@ export interface ResolvedConfig {
     readonly maxWaitTimeoutSeconds: number;
     readonly boardRecentPosts: number;
     readonly boardMaxBytes: number;
+    readonly boardWaitPosts: number;
+    readonly boardWaitMaxBytes: number;
     readonly boardAggregateThreshold: number;
     readonly boardAggregateBytes: number;
     readonly boardPriorityPosts: number;
     readonly boardDigestPinned: number;
     readonly boardDigestTail: number;
+    readonly boardDigestBytes: number;
     readonly digestEntryChars: number;
     readonly taskExcerptChars: number;
     readonly defaultRole?: string;
     readonly agentPreset?: string;
+    readonly maxDepth?: number | 'provider-managed';
+    readonly maxOutputChars: number;
+    readonly maxSynthesisChars: number;
     readonly synthesisEnabled: boolean;
 }
 /** Loader-facing configuration schema with defaults and bounds. */

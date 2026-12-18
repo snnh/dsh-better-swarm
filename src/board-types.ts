@@ -1,4 +1,4 @@
-/** Durable board records and storage domain declaration. @module @snnh/dsh-swarm/board-types */
+/** Durable board records and storage domain declaration. @module @snnh/dsh-better-swarm/board-types */
 import { z } from 'zod'
 import { defineDomain, domainTable } from '@deepseek-ai/dsh-storage-domain'
 import type { Domain } from '@deepseek-ai/dsh-storage-domain'

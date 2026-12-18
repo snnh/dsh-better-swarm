@@ -1,4 +1,4 @@
-/** Canonical tool output schemas and pure render helpers. @module @snnh/dsh-swarm/tool-schemas */
+/** Canonical tool output schemas and pure render helpers. @module @snnh/dsh-better-swarm/tool-schemas */
 import type { ContentBlock } from '@deepseek-ai/dsh-llm';
 import type { SwarmBoardPost, SwarmMemberRecord } from './board-types.ts';
 import type { SpawnSwarmResult } from './spawn-types.ts';
@@ -537,10 +537,17 @@ export declare function renderBoardWait(value: {
     offset: number;
     note?: string;
 }): ContentBlock[];
-/** Render the final spawn result with conclusions, digest, and synthesis. */
-export declare function renderSpawnSwarm(value: SpawnSwarmResult): ContentBlock[];
-/** Compact persisted result metadata used by the Client Swarm tool card. */
-export declare function swarmPresentationMeta(value: SpawnSwarmResult): {
+/**
+ * Bound one spawn result so its rendered output and flexible text fields fit the configured character budget.
+ * @param value - canonical spawn result before bounding.
+ * @param maxOutputChars - maximum characters in the rendered result.
+ * @returns the result with oversized conclusions, digest, synthesis, and errors clipped and marked.
+ */
+export declare function boundSpawnResult(value: SpawnSwarmResult, maxOutputChars: number): SpawnSwarmResult;
+/** Render the final spawn result with conclusions, digest, and synthesis within the configured output budget. */
+export declare function renderSpawnSwarm(value: SpawnSwarmResult, maxOutputChars: number): ContentBlock[];
+/** Compact persisted result metadata used by the Client Swarm tool card within the output budget. */
+export declare function swarmPresentationMeta(value: SpawnSwarmResult, maxOutputChars: number): {
     version: 1;
     swarmId: string;
     total: number;

@@ -1,4 +1,4 @@
-/** Member and synthesis route resolution over DSH model roles and delegation policy. @module @snnh/dsh-swarm/routing */
+/** Member and synthesis route resolution over DSH model roles and delegation policy. @module @snnh/dsh-better-swarm/routing */
 import type { Context } from '@deepseek-ai/cordis';
 import type { Agent, AgentOptions } from '@deepseek-ai/dsh-agent';
 import { ReasoningEffortId } from '@deepseek-ai/dsh-llm';

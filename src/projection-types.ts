@@ -1,4 +1,4 @@
-/** Browser-safe projection types and Session plugin-record declarations. @module @snnh/dsh-swarm/projection-types */
+/** Browser-safe projection types and Session plugin-record declarations. @module @snnh/dsh-better-swarm/projection-types */
 import type { SessionProjectionSummaryExcluded } from '@deepseek-ai/dsh-session-projection/types'
 import type { SwarmMemberSnapshot, SwarmOutcome, SwarmPostSnapshot, SwarmProjectionView, SwarmSynthesisSnapshot } from './swarm-types.ts'
 

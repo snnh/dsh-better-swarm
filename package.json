@@ -1,15 +1,15 @@
 {
-  "name": "@snnh/dsh-swarm",
-  "version": "0.2.0",
+  "name": "@snnh/dsh-better-swarm",
+  "version": "0.3.0",
   "description": "Parallel subagent swarms with a durable shared board and Web UI for DeepSeek Harness 0.3",
   "license": "MIT",
   "type": "module",
   "repository": {
     "type": "git",
-    "url": "git+https://github.com/snnh/dsh-swarm.git"
+    "url": "git+https://github.com/snnh/dsh-better-swarm.git"
   },
-  "homepage": "https://github.com/snnh/dsh-swarm#readme",
-  "bugs": "https://github.com/snnh/dsh-swarm/issues",
+  "homepage": "https://github.com/snnh/dsh-better-swarm#readme",
+  "bugs": "https://github.com/snnh/dsh-better-swarm/issues",
   "publishConfig": {
     "access": "public"
   },
@@ -31,19 +31,27 @@
   },
   "files": [
     "lib/**/*.js",
+    "lib/**/*.js.map",
     "lib/types/**/*.d.ts",
+    "lib/types/**/*.d.ts.map",
     "cordis.patch.yml",
     "locale/*.json",
     "icon.svg"
   ],
   "dsh": {
+    "manifestVersion": 1,
     "bundle": {
       "patch": "./cordis.patch.yml"
     },
     "client": {
       "platform": "web",
       "inject": [
+        "@deepseek-ai/dsh-api-session-controller",
         "@deepseek-ai/dsh-client-locale",
+        "@deepseek-ai/dsh-client-ui-conversation",
+        "@deepseek-ai/dsh-client-ui-chat",
+        "@deepseek-ai/dsh-client-ui-layout",
+        "@deepseek-ai/dsh-client-ui-primitives",
         "@deepseek-ai/dsh-client-ui-tool",
         "@deepseek-ai/dsh-client-ui-model-selection",
         "@deepseek-ai/dsh-client-ui-session-panel",
@@ -53,7 +61,7 @@
   },
   "engines": {
     "node": ">=24.0.0",
-    "dsh": "^0.3.0-rc.3"
+    "dsh": ">=0.3.0-rc.1"
   },
   "icon": "./icon.svg",
   "scripts": {
@@ -102,7 +110,11 @@
     "@types/node": "^24.0.0",
     "typescript": "^6.0.3",
     "vitest": "^4.1.11",
-    "zod": "4.6.6",
+    "@testing-library/react": "16.3.3",
+    "@testing-library/dom": "10.4.2",
+    "jsdom": "29.1.1",
+    "lightningcss": "1.33.0",
+    "@deepseek-ai/dsh-util-values": "0.3.0-rc.3",
     "@deepseek-ai/dsh-api-remotes": "0.3.0-rc.3",
     "@deepseek-ai/dsh-api-session-controller": "0.3.0-rc.3",
     "@deepseek-ai/dsh-commands": "0.3.0-rc.3",
@@ -111,6 +123,7 @@
     "@deepseek-ai/dsh-client-store": "0.3.0-rc.3",
     "@deepseek-ai/dsh-client-ui-chat": "0.3.0-rc.3",
     "@deepseek-ai/dsh-client-ui-conversation": "0.3.0-rc.3",
+    "@deepseek-ai/dsh-client-ui-layout": "0.3.0-rc.3",
     "@deepseek-ai/dsh-client-ui-model-selection": "0.3.0-rc.3",
     "@deepseek-ai/dsh-client-ui-primitives": "0.3.0-rc.3",
     "@deepseek-ai/dsh-client-ui-renderer": "0.3.0-rc.3",

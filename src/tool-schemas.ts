@@ -1,10 +1,11 @@
-/** Canonical tool output schemas and pure render helpers. @module @snnh/dsh-swarm/tool-schemas */
+/** Canonical tool output schemas and pure render helpers. @module @snnh/dsh-better-swarm/tool-schemas */
 import type { ContentBlock } from '@deepseek-ai/dsh-llm'
 import type { SwarmBoardPost, SwarmMemberRecord } from './board-types.ts'
 import { SWARM_BOARD_KINDS, SWARM_MEMBER_STATUSES, SWARM_POST_PRIORITIES } from './board-types.ts'
-import { formatBoardPost } from './board-format.ts'
+import { formatBoardWait } from './board-format.ts'
 import { renderConclusions } from './prompt.ts'
 import type { SpawnSwarmResult } from './spawn-types.ts'
+import type { SwarmMemberOutcome, SwarmSynthesisOutcome } from './spawn-types.ts'
 
 export const POST_SCHEMA = {
   type: 'object',
@@ -143,17 +144,16 @@ export function renderBoardPost(value: { id: string; seq: number; truncated: boo
 
 /** Render a hit/timeout/terminal wait outcome. */
 export function renderBoardWait(value: { outcome: string; entries: readonly SwarmBoardPost[]; offset: number; note?: string }): ContentBlock[] {
-  if (value.outcome === 'timeout' || value.outcome === 'terminal') {
-    const label = value.outcome === 'timeout' ? '(timeout)' : '(terminal)'
-    return [{ type: 'text', text: `${label} ${value.note ?? ''}\n(offset=${value.offset})` }]
-  }
-  const lines = value.entries.map(formatBoardPost)
-  if (value.note !== undefined && value.note.length > 0) lines.push(`(${value.note})`)
-  return [{ type: 'text', text: `${lines.join('\n')}\n(offset=${value.offset})` }]
+  return [{ type: 'text', text: formatBoardWait(value) }]
 }
 
-/** Render the final spawn result with conclusions, digest, and synthesis. */
-export function renderSpawnSwarm(value: SpawnSwarmResult): ContentBlock[] {
+function clipText(text: string, limit: number): string {
+  if (limit <= 0) return ''
+  if (text.length <= limit) return text
+  return `${text.slice(0, limit - 1)}…`
+}
+
+function renderSpawnSwarmText(value: SpawnSwarmResult): string {
   const lines: string[] = [
     `Swarm ${value.swarmId} finished: ${value.total} members, ${value.succeeded} succeeded, ${value.failed} failed, ${value.aborted} aborted.`,
   ]
@@ -173,13 +173,121 @@ export function renderSpawnSwarm(value: SpawnSwarmResult): ContentBlock[] {
   if (value.boardDigest !== undefined) {
     lines.push('', '---', 'Board digest', value.boardDigest)
   }
-  return [{ type: 'text', text: lines.join('\n') }]
+  return lines.join('\n')
 }
 
-/** Compact persisted result metadata used by the Client Swarm tool card. */
-export function swarmPresentationMeta(value: SpawnSwarmResult) {
-  const clip = (text: string, limit: number): string => text.length > limit ? `${text.slice(0, limit - 1)}…` : text
-  return {
+interface TextSlot {
+  readonly length: () => number
+  readonly set: (limit: number) => void
+}
+
+function fitRenderedText(slots: readonly TextSlot[], render: () => number, maxChars: number): void {
+  for (;;) {
+    const excess = render() - maxChars
+    if (excess <= 0) return
+    let largest = -1
+    let largestLength = 0
+    for (const [index, slot] of slots.entries()) {
+      const length = slot.length()
+      if (length > largestLength) {
+        largest = index
+        largestLength = length
+      }
+    }
+    if (largest < 0 || largestLength === 0) return
+    if (largestLength <= 1) return
+    const slot = slots[largest]!
+    const keep = Math.max(1, largestLength - excess)
+    slot.set(keep)
+    if (slot.length() >= largestLength) return
+  }
+}
+
+/**
+ * Bound one spawn result so its rendered output and flexible text fields fit the configured character budget.
+ * @param value - canonical spawn result before bounding.
+ * @param maxOutputChars - maximum characters in the rendered result.
+ * @returns the result with oversized conclusions, digest, synthesis, and errors clipped and marked.
+ */
+export function boundSpawnResult(value: SpawnSwarmResult, maxOutputChars: number): SpawnSwarmResult {
+  let members: SwarmMemberOutcome[] = value.members.map(member => ({ ...member }))
+  let boardDigest = value.boardDigest
+  let synthesis: SwarmSynthesisOutcome | undefined = value.synthesis === undefined ? undefined : { ...value.synthesis }
+  const snapshot = (): SpawnSwarmResult => ({
+    ...value,
+    members,
+    ...(boardDigest === undefined ? {} : { boardDigest }),
+    ...(synthesis === undefined ? {} : { synthesis }),
+  })
+  const slots: TextSlot[] = []
+  for (const [index, member] of members.entries()) {
+    if (member.conclusion !== undefined) {
+      slots.push({
+        length: () => members[index]?.conclusion?.length ?? 0,
+        set: (limit) => {
+          const current = members[index]!
+          const text = current.conclusion ?? ''
+          if (limit >= text.length) return
+          members[index] = { ...current, conclusion: clipText(text, limit), conclusionTruncated: true }
+        },
+      })
+    }
+    if (member.error !== undefined) {
+      slots.push({
+        length: () => members[index]?.error?.length ?? 0,
+        set: (limit) => {
+          const current = members[index]!
+          const text = current.error ?? ''
+          if (limit >= text.length) return
+          members[index] = { ...current, error: clipText(text, limit) }
+        },
+      })
+    }
+  }
+  if (synthesis?.report !== undefined) {
+    slots.push({
+      length: () => synthesis?.report?.length ?? 0,
+      set: (limit) => {
+        if (synthesis === undefined || synthesis.report === undefined) return
+        if (limit >= synthesis.report.length) return
+        synthesis = { ...synthesis, report: clipText(synthesis.report, limit), truncated: true }
+      },
+    })
+  }
+  if (synthesis?.error !== undefined) {
+    slots.push({
+      length: () => synthesis?.error?.length ?? 0,
+      set: (limit) => {
+        if (synthesis === undefined || synthesis.error === undefined) return
+        if (limit >= synthesis.error.length) return
+        synthesis = { ...synthesis, error: clipText(synthesis.error, limit) }
+      },
+    })
+  }
+  if (boardDigest !== undefined) {
+    slots.push({
+      length: () => boardDigest?.length ?? 0,
+      set: (limit) => {
+        if (boardDigest === undefined) return
+        if (limit >= boardDigest.length) return
+        boardDigest = clipText(boardDigest, limit)
+      },
+    })
+  }
+  fitRenderedText(slots, () => renderSpawnSwarmText(snapshot()).length, maxOutputChars)
+  return snapshot()
+}
+
+/** Render the final spawn result with conclusions, digest, and synthesis within the configured output budget. */
+export function renderSpawnSwarm(value: SpawnSwarmResult, maxOutputChars: number): ContentBlock[] {
+  const bounded = boundSpawnResult(value, maxOutputChars)
+  return [{ type: 'text', text: clipText(renderSpawnSwarmText(bounded), maxOutputChars) }]
+}
+
+/** Compact persisted result metadata used by the Client Swarm tool card within the output budget. */
+export function swarmPresentationMeta(value: SpawnSwarmResult, maxOutputChars: number) {
+  const clip = (text: string, limit: number): string => clipText(text, limit)
+  const meta = {
     version: 1 as const,
     swarmId: value.swarmId,
     total: value.total,
@@ -193,21 +301,83 @@ export function swarmPresentationMeta(value: SpawnSwarmResult) {
       ...(member.role === undefined ? {} : { role: member.role }),
       provider: member.provider,
       model: member.model,
-      ...(member.error === undefined ? {} : { error: clip(member.error, 500) }),
-      ...(member.conclusion === undefined ? {} : { conclusion: clip(member.conclusion, 800) }),
+      ...(member.error === undefined ? {} : { error: clip(member.error, maxOutputChars) }),
+      ...(member.conclusion === undefined ? {} : { conclusion: clip(member.conclusion, maxOutputChars) }),
       ...(member.conclusionTruncated === undefined ? {} : { conclusionTruncated: member.conclusionTruncated }),
     })),
-    ...(value.boardDigest === undefined ? {} : { boardDigest: clip(value.boardDigest, 4000) }),
+    ...(value.boardDigest === undefined ? {} : { boardDigest: clip(value.boardDigest, maxOutputChars) }),
     ...(value.synthesis === undefined ? {} : {
       synthesis: {
         status: value.synthesis.status,
-        ...(value.synthesis.report === undefined ? {} : { report: clip(value.synthesis.report, 4000) }),
+        ...(value.synthesis.report === undefined ? {} : { report: clip(value.synthesis.report, maxOutputChars) }),
         ...(value.synthesis.truncated === undefined ? {} : { truncated: value.synthesis.truncated }),
-        ...(value.synthesis.error === undefined ? {} : { error: clip(value.synthesis.error, 500) }),
+        ...(value.synthesis.error === undefined ? {} : { error: clip(value.synthesis.error, maxOutputChars) }),
         ...(value.synthesis.role === undefined ? {} : { role: value.synthesis.role }),
         provider: value.synthesis.provider,
         model: value.synthesis.model,
       },
     }),
   }
+  const slots: TextSlot[] = []
+  for (const [index, member] of meta.members.entries()) {
+    if (member.error !== undefined) {
+      slots.push({
+        length: () => meta.members[index]?.error?.length ?? 0,
+        set: (limit) => {
+          const current = meta.members[index]!
+          if (current.error === undefined || limit >= current.error.length) return
+          meta.members[index] = { ...current, error: clip(current.error, limit) }
+        },
+      })
+    }
+    if (member.conclusion !== undefined) {
+      slots.push({
+        length: () => meta.members[index]?.conclusion?.length ?? 0,
+        set: (limit) => {
+          const current = meta.members[index]!
+          if (current.conclusion === undefined || limit >= current.conclusion.length) return
+          meta.members[index] = { ...current, conclusion: clip(current.conclusion, limit) }
+        },
+      })
+    }
+  }
+  if (meta.boardDigest !== undefined) {
+    slots.push({
+      length: () => meta.boardDigest?.length ?? 0,
+      set: (limit) => {
+        if (meta.boardDigest === undefined || limit >= meta.boardDigest.length) return
+        meta.boardDigest = clip(meta.boardDigest, limit)
+      },
+    })
+  }
+  if (meta.synthesis?.report !== undefined) {
+    slots.push({
+      length: () => meta.synthesis?.report?.length ?? 0,
+      set: (limit) => {
+        const current = meta.synthesis
+        if (current?.report === undefined || limit >= current.report.length) return
+        meta.synthesis = { ...current, report: clip(current.report, limit) }
+      },
+    })
+  }
+  if (meta.synthesis?.error !== undefined) {
+    slots.push({
+      length: () => meta.synthesis?.error?.length ?? 0,
+      set: (limit) => {
+        const current = meta.synthesis
+        if (current?.error === undefined || limit >= current.error.length) return
+        meta.synthesis = { ...current, error: clip(current.error, limit) }
+      },
+    })
+  }
+  const totalText = (): number => {
+    let sum = 0
+    for (const member of meta.members) sum += (member.error?.length ?? 0) + (member.conclusion?.length ?? 0)
+    sum += meta.boardDigest?.length ?? 0
+    sum += meta.synthesis?.report?.length ?? 0
+    sum += meta.synthesis?.error?.length ?? 0
+    return sum
+  }
+  fitRenderedText(slots, totalText, maxOutputChars)
+  return meta
 }

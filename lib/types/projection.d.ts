@@ -1,4 +1,4 @@
-/** Host session projection, plugin-record writers, and recorder for Swarm UI state. @module @snnh/dsh-swarm/projection */
+/** Host session projection, plugin-record writers, and recorder for Swarm UI state. @module @snnh/dsh-better-swarm/projection */
 import { z } from 'zod';
 import type { Context } from '@deepseek-ai/cordis';
 import type { Session } from '@deepseek-ai/dsh-session';
@@ -54,7 +54,5 @@ export declare class SwarmRecorder implements SwarmBoardObserver {
     queuedAborted(swarmId: string, names: readonly string[], at: number, reason: string): void;
     /** Write the final ending, digest, and synthesis, then release the Session binding. */
     recordEnd(swarmId: string, endedAt: number, outcome: SwarmOutcome, digest?: string, synthesis?: SwarmSynthesisOutcome): void;
-    /** Release a Session binding after a failed start. */
-    detach(swarmId: string): void;
 }
 //# sourceMappingURL=projection.d.ts.map

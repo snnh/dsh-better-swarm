@@ -1,4 +1,4 @@
-/** Model-facing rendering and mention matching for swarm board records. @module @snnh/dsh-swarm/board-format */
+/** Model-facing rendering and mention matching for swarm board records. @module @snnh/dsh-better-swarm/board-format */
 import type { SwarmBoardPost } from './board-types.ts'
 import type { SwarmBoardRecord } from './board-types.ts'
 
@@ -43,6 +43,17 @@ export function formatBoardRead(read: BoardReadResult): string {
     return read.total === 0 ? '(board is empty)' : `(no new entries; offset=${read.offset})`
   }
   return `${sections.join('\n\n')}\n(offset=${read.offset}, total=${read.total})`
+}
+
+/** Render one wait result as compact model-facing text. */
+export function formatBoardWait(value: { outcome: string; entries: readonly SwarmBoardPost[]; offset: number; note?: string }): string {
+  if (value.outcome === 'timeout' || value.outcome === 'terminal') {
+    const label = value.outcome === 'timeout' ? '(timeout)' : '(terminal)'
+    return `${label} ${value.note ?? ''}\n(offset=${value.offset})`
+  }
+  const lines = value.entries.map(formatBoardPost)
+  if (value.note !== undefined && value.note.length > 0) lines.push(`(${value.note})`)
+  return `${lines.join('\n')}\n(offset=${value.offset})`
 }
 
 /** Escape one member name for a regular expression without relying on regex-literal escapes. */

@@ -1,4 +1,4 @@
-/** Model-facing swarm tools: spawn_swarm and member-only board tools. @module @snnh/dsh-swarm/tools */
+/** Model-facing swarm tools: spawn_swarm and member-only board tools. @module @snnh/dsh-better-swarm/tools */
 import type { Context } from '@deepseek-ai/cordis';
 import type { Agent } from '@deepseek-ai/dsh-agent';
 import type { ResolvedConfig } from './config.ts';

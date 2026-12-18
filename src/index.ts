@@ -1,4 +1,4 @@
-/** Swarm plugin entry: durable board, session projection, orchestration, and model-facing tools. @module @snnh/dsh-swarm */
+/** Swarm plugin entry: durable board, session projection, orchestration, and model-facing tools. @module @snnh/dsh-better-swarm */
 import type { Context } from '@deepseek-ai/cordis'
 import type { Agent } from '@deepseek-ai/dsh-agent'
 import { pluginRecordOf } from '@deepseek-ai/dsh-session-store'
@@ -7,7 +7,7 @@ import type { Config as SwarmConfig } from './config.ts'
 import { swarmBoardDomain } from './board-types.ts'
 import type { SwarmBoardDomain } from './board-types.ts'
 import { SwarmBoardService } from './board.ts'
-import { SwarmMembership } from './membership.ts'
+import { isSessionRoot, SwarmMembership } from './membership.ts'
 import { SwarmRuntime } from './runtime.ts'
 import { createSwarmProjection, SwarmRecorder } from './projection.ts'
 import { SwarmModeController } from './session-mode.ts'
@@ -48,9 +48,8 @@ export async function apply(ctx: Context, config: SwarmConfig = {}): Promise<voi
   const recorder = new SwarmRecorder(ctx)
   const board = new SwarmBoardService(domain, settings, recorder)
   let mode: SwarmModeController | undefined
-  const canSpawn = (agent: Agent): boolean => mode === undefined
-    ? settings.defaultEnabled
-    : mode.enabledForAgent(agent)
+  const canSpawn = (agent: Agent): boolean => isSessionRoot(ctx, agent)
+    && (mode === undefined ? settings.defaultEnabled : mode.enabledForAgent(agent))
   const membership = new SwarmMembership(ctx, canSpawn)
   mode = new SwarmModeController(ctx, projection, settings.defaultEnabled, () => { membership.syncAll() })
   const engine = new SwarmEngine(ctx, settings, board, membership, recorder)

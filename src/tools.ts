@@ -1,4 +1,4 @@
-/** Model-facing swarm tools: spawn_swarm and member-only board tools. @module @snnh/dsh-swarm/tools */
+/** Model-facing swarm tools: spawn_swarm and member-only board tools. @module @snnh/dsh-better-swarm/tools */
 import type { Context } from '@deepseek-ai/cordis'
 import type { Agent } from '@deepseek-ai/dsh-agent'
 import { defineTool, ToolArgsError, ToolContextUnavailableError } from '@deepseek-ai/dsh-tools'
@@ -6,6 +6,7 @@ import type { ResolvedConfig } from './config.ts'
 import type { SwarmBoardService } from './board.ts'
 import { SWARM_BOARD_KINDS, SWARM_POST_PRIORITIES } from './board-types.ts'
 import type { SwarmBoardKind, SwarmPostPriority } from './board-types.ts'
+import { isSessionRoot } from './membership.ts'
 import type { SwarmMembership } from './membership.ts'
 import type { SwarmRuntime } from './runtime.ts'
 import type { SwarmEngine } from './swarm.ts'
@@ -222,8 +223,8 @@ export function registerSwarmTools(deps: SwarmToolDeps): void {
     },
     output: {
       schema: SPAWN_SWARM_OUTPUT_SCHEMA,
-      render: (_args, value) => renderSpawnSwarm(value),
-      presentationMeta: (_args, value) => swarmPresentationMeta(value),
+      render: (_args, value) => renderSpawnSwarm(value, config.maxOutputChars),
+      presentationMeta: (_args, value) => swarmPresentationMeta(value, config.maxOutputChars),
     },
     isConcurrencySafe: () => true,
     async execute(args, exec) {
@@ -231,6 +232,9 @@ export function registerSwarmTools(deps: SwarmToolDeps): void {
       const parent = exec.agent
       if (membership.contextOf(parent) !== undefined) {
         throw new ToolContextUnavailableError('spawn_swarm is not available to swarm members')
+      }
+      if (!isSessionRoot(ctx, parent)) {
+        throw new ToolContextUnavailableError('spawn_swarm is available only to a live root Session agent')
       }
       if (!canSpawn(parent)) {
         throw new SwarmError('SWARM_DISABLED', 'Swarm tools are disabled for this session; run /swarm on to enable them')
@@ -262,7 +266,7 @@ export function registerSwarmTools(deps: SwarmToolDeps): void {
     isConcurrencySafe: () => false,
     async execute(args, exec) {
       const caller = requireMember(deps, 'swarm_board_post', exec.agent)
-      return runtime.track(exec.signal, async () => {
+      return runtime.track(exec.signal, async (signal) => {
         const text = args.text.trim()
         if (text.length === 0) throw new ToolArgsError(['text must be non-empty'])
         const snapshot = board.requireBoard(caller.swarmId)
@@ -274,11 +278,13 @@ export function registerSwarmTools(deps: SwarmToolDeps): void {
         }
         const replyTo = args.replyTo === undefined ? undefined : trimValue(args.replyTo)
         if (args.replyTo !== undefined && replyTo === undefined) throw new ToolArgsError(['replyTo must be a non-empty post id'])
-        if (replyTo !== undefined && !snapshot.posts.some(post => post.id === replyTo)) {
+        if (replyTo !== undefined && !snapshot.posts.some(post => post.id === replyTo
+          && (post.to === undefined || post.to === caller.member || post.from === caller.member))) {
           throw new ToolArgsError([`replyTo: no post with id "${replyTo}" exists on this board`])
         }
         const kind: SwarmBoardKind = args.kind ?? 'finding'
         const priority: SwarmPostPriority = args.priority ?? 'normal'
+        signal.throwIfAborted()
         const receipt = await board.appendPost(caller.swarmId, caller.member, {
           text,
           kind,

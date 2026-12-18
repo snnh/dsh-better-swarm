@@ -1,6 +1,6 @@
-# The dsh-swarm bundle patch: one row providing parallel subagent swarms,
+# The @snnh/dsh-better-swarm bundle patch: one row providing parallel subagent swarms,
 # a durable shared discussion board, and optional synthesis.
 - insert:
     - id: swarm
-      name: '@snnh/dsh-swarm'
+      name: '@snnh/dsh-better-swarm'
       config: {}

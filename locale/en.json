@@ -1,6 +1,6 @@
 {
   "meta": {
-    "title": "Swarm",
+    "title": "Better Swarm",
     "description": "Run parallel subagent swarms from one template, coordinate on a durable board, and inspect live members, posts, and results in the Session panel."
   }
 }

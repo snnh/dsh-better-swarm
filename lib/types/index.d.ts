@@ -1,4 +1,4 @@
-/** Swarm plugin entry: durable board, session projection, orchestration, and model-facing tools. @module @snnh/dsh-swarm */
+/** Swarm plugin entry: durable board, session projection, orchestration, and model-facing tools. @module @snnh/dsh-better-swarm */
 import type { Context } from '@deepseek-ai/cordis';
 import type { Config as SwarmConfig } from './config.ts';
 /** Cordis plugin name. */

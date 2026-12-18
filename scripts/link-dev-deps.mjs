@@ -35,6 +35,7 @@ const DSH_PACKAGES = {
   '@deepseek-ai/dsh-client-ui-session-panel': 'packages/client/ui-session-panel',
   '@deepseek-ai/dsh-client-ui-conversation': 'packages/client/ui-conversation',
   '@deepseek-ai/dsh-client-ui-chat': 'packages/client/ui-chat',
+  '@deepseek-ai/dsh-client-ui-layout': 'packages/client/ui-layout',
   '@deepseek-ai/dsh-client-ui-renderer': 'packages/client/ui-renderer',
   '@deepseek-ai/dsh-storage': 'packages/storage/storage',
   '@deepseek-ai/dsh-storage-domain': 'packages/storage/storage-domain',
@@ -46,7 +47,10 @@ const DSH_PACKAGES = {
   '@deepseek-ai/dsh-util-values': 'packages/util/values',
 }
 
-const TOOLCHAIN = ['typescript', 'vitest', '@types/node', 'zod', '@types/react', '@types/react-dom']
+const TOOLCHAIN = [
+  'typescript', 'vitest', '@types/node', 'zod', '@types/react', '@types/react-dom',
+  '@testing-library/react', '@testing-library/dom', 'jsdom', 'lightningcss',
+]
 
 const EXTRA_DSH_PACKAGES = {
   react: 'packages/client/ui-primitives/node_modules/react',

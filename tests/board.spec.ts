@@ -3,16 +3,19 @@ import { mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { Context } from '@deepseek-ai/cordis'
-import Storage from '@deepseek-ai/dsh-storage'
+import Storage, { StorageError } from '@deepseek-ai/dsh-storage'
+import type { KvUnit, StorageBackend } from '@deepseek-ai/dsh-storage'
 import * as StorageJson from '@deepseek-ai/dsh-storage-json'
-import * as StorageDomain from '@deepseek-ai/dsh-storage-domain'
+import { DomainFacility } from '@deepseek-ai/dsh-storage-domain'
 import { resolveConfig } from '../src/config.ts'
 import type { Config } from '../src/config.ts'
 import { swarmBoardDomain } from '../src/board-types.ts'
 import type { SwarmBoardRecord, SwarmMemberRecord } from '../src/board-types.ts'
 import { SwarmBoardService } from '../src/board.ts'
 import { findWaitHits } from '../src/board-logic.ts'
-import { formatBoardRead, mentionsMember } from '../src/board-format.ts'
+import { formatBoardRead, formatBoardWait, mentionsMember } from '../src/board-format.ts'
+import { SwarmError } from '../src/error.ts'
+import * as StorageDomain from '@deepseek-ai/dsh-storage-domain'
 
 const cleanup: Array<() => Promise<void>> = []
 
@@ -125,6 +128,49 @@ describe('swarm board reads, visibility, and digest', () => {
     expect(receipt.truncated).toBe(true)
     expect(board.requireBoard('sw-4').posts[0]?.text).toBe('1234567…')
   })
+
+  it('enforces aggregate, read, and priority byte budgets with multibyte text', async () => {
+    const { board } = await openBoard({
+      boardAggregateThreshold: 2,
+      boardRecentPosts: 1,
+      boardPriorityPosts: 1,
+      boardAggregateBytes: 256,
+      boardMaxBytes: 420,
+      digestEntryChars: 30,
+    })
+    await board.createBoard(boardFixture('sw-budget'))
+    await board.appendPost('sw-budget', 'tester', { text: '私信一'.repeat(12), kind: 'question', priority: 'normal', to: 'reader' })
+    await board.appendPost('sw-budget', 'tester', { text: '私信二'.repeat(12), kind: 'request', priority: 'normal', to: 'reader' })
+    await board.appendPost('sw-budget', 'reader', { text: '广播旧记录'.repeat(10), kind: 'finding', priority: 'normal' })
+    await board.appendPost('sw-budget', 'tester', { text: '最新广播'.repeat(50), kind: 'decision', priority: 'high' })
+    const read = board.read('sw-budget', { viewer: 'reader' })
+    const rendered = formatBoardRead(read)
+    expect(Buffer.byteLength(rendered, 'utf8')).toBeLessThanOrEqual(420)
+    expect(read.priority.length).toBeLessThanOrEqual(1)
+    expect(read.priority[0]?.text.startsWith('私信二')).toBe(true)
+    expect(read.aggregated.join('\n')).toContain('[priority] tester · question')
+  })
+
+  it('keeps a single oversized entry inside the read byte budget', async () => {
+    const { board } = await openBoard({ boardMaxBytes: 260, maxPostChars: 2000 })
+    await board.createBoard(boardFixture('sw-huge'))
+    await board.appendPost('sw-huge', 'reader', { text: '😀'.repeat(500), kind: 'finding', priority: 'normal' })
+    const read = board.read('sw-huge', { viewer: 'reader' })
+    expect(Buffer.byteLength(formatBoardRead(read), 'utf8')).toBeLessThanOrEqual(260)
+    expect(read.entries).toHaveLength(1)
+    expect(read.entries[0]?.text.endsWith('…')).toBe(true)
+  })
+
+  it('bounds the broadcast digest by total bytes and marks omitted sections', async () => {
+    const { board } = await openBoard({ boardDigestBytes: 256, digestEntryChars: 60, boardDigestPinned: 2, boardDigestTail: 2 })
+    await board.createBoard(boardFixture('sw-digest'))
+    for (let index = 0; index < 6; index += 1) {
+      await board.appendPost('sw-digest', 'reader', { text: `决定 ${index} `.repeat(10), kind: 'decision', priority: 'high' })
+    }
+    const digest = board.digest('sw-digest')
+    expect(digest).toBeDefined()
+    expect(Buffer.byteLength(digest ?? '', 'utf8')).toBeLessThanOrEqual(256)
+  })
 })
 
 describe('swarm board waits', () => {
@@ -176,6 +222,23 @@ describe('swarm board waits', () => {
     expect(fromStart.outcome).toBe('hit')
     expect(fromStart.entries.map(post => post.text)).toEqual(['old broadcast'])
   })
+
+  it('caps wait hits by count and complete rendered bytes, keeping the newest hits', async () => {
+    const { board, config } = await openBoard({ boardWaitPosts: 3, boardWaitMaxBytes: 360, maxPostChars: 100 })
+    await board.createBoard(boardFixture('sw-wait-budget'))
+    const controller = new AbortController()
+    for (let index = 1; index <= 5; index += 1) {
+      await board.appendPost('sw-wait-budget', 'tester', { text: `消息 ${index} ${'x'.repeat(40)}`, kind: 'finding', priority: 'normal' })
+    }
+    const result = await board.wait('sw-wait-budget', { viewer: 'reader', any: true, since: 0, timeoutSeconds: 1 }, controller.signal)
+    expect(result.outcome).toBe('hit')
+    expect(result.entries.length).toBeLessThanOrEqual(3)
+    expect(result.note).toContain('showing')
+    expect(result.entries.map(post => post.seq)).toEqual([...result.entries.map(post => post.seq)].sort((a, b) => a - b))
+    expect(result.entries.at(-1)?.seq).toBe(5)
+    const rendered = formatBoardWait(result)
+    expect(Buffer.byteLength(rendered, 'utf8')).toBeLessThanOrEqual(config.boardWaitMaxBytes)
+  })
 })
 
 describe('swarm board durability', () => {
@@ -194,5 +257,86 @@ describe('swarm board durability', () => {
     expect(board.posts.map(post => post.text)).toEqual(['persisted finding'])
     expect(board.members.find(member => member.name === 'reader')?.status).toBe('completed')
     expect(second.board.digest('sw-8')).toContain('persisted finding')
+  })
+
+  it('classifies closed-domain reads and writes as SWARM_BOARD_UNAVAILABLE', async () => {
+    const opened = await openBoard()
+    await opened.board.createBoard(boardFixture('sw-closed'))
+    await opened.domain.close()
+    expect(() => opened.board.getBoard('sw-closed')).toThrowError(SwarmError)
+    expect(() => opened.board.requireBoard('sw-closed')).toThrowError(SwarmError)
+    try {
+      opened.board.requireBoard('sw-closed')
+    } catch (error) {
+      expect(error).toMatchObject({ code: 'SWARM_BOARD_UNAVAILABLE' })
+      expect((error as Error).cause).toBeInstanceOf(Error)
+    }
+    await expect(opened.board.appendPost('sw-closed', 'reader', { text: 'late', kind: 'finding', priority: 'normal' }))
+      .rejects.toMatchObject({ code: 'SWARM_BOARD_UNAVAILABLE' })
+  })
+
+  it('classifies reader/writer failures and quarantined storage distinctly', async () => {
+    let failNextPut: Error | undefined
+    const tables = new Map<string, Map<string, unknown>>()
+    let closed = false
+    const backend: StorageBackend = {
+      close: async () => { closed = true },
+      kv: {
+        open: async (descriptor) => {
+          for (const table of descriptor.tables) tables.set(table, new Map())
+          const unit: KvUnit = {
+            loadAll: async () => {
+              if (closed) throw new StorageError('closed', 'backend is closed')
+              const snapshot: Record<string, Record<string, unknown>> = {}
+              for (const [table, records] of tables) snapshot[table] = Object.fromEntries(records)
+              return { tables: snapshot, global: null }
+            },
+            putRecord: async (table, key, value) => {
+              if (failNextPut !== undefined) {
+                const failure = failNextPut
+                failNextPut = undefined
+                throw failure
+              }
+              tables.get(table)?.set(key, value)
+            },
+            deleteRecord: async (table, key) => { tables.get(table)?.delete(key) },
+            deleteRecords: async (table, keys) => {
+              for (const key of keys) tables.get(table)?.delete(key)
+            },
+            setGlobal: async () => {},
+            close: async () => { closed = true },
+          }
+          return unit
+        },
+      },
+    }
+    const ctx = new Context()
+    await ctx.plugin(Storage)
+    ctx.storage.backend.register('fake', backend)
+    const facility = new DomainFacility(ctx, { backend: 'fake', routes: {} })
+    try {
+      const domain = await facility.open(swarmBoardDomain)
+      const board = new SwarmBoardService(domain, resolveConfig({}))
+      await board.createBoard(boardFixture('sw-errors'))
+      failNextPut = new Error('disk full')
+      await expect(board.appendPost('sw-errors', 'reader', { text: 'one', kind: 'finding', priority: 'normal' }))
+        .rejects.toMatchObject({ code: 'SWARM_BOARD_WRITE_FAILED' })
+      await expect(board.appendPost('sw-errors', 'missing-member', { text: 'two', kind: 'finding', priority: 'normal' }))
+        .rejects.toMatchObject({ code: 'INVALID_ARGS' })
+      failNextPut = new StorageError('unknown-state', 'injected unknown state')
+      await expect(board.appendPost('sw-errors', 'reader', { text: 'three', kind: 'finding', priority: 'normal' }))
+        .rejects.toMatchObject({ code: 'SWARM_BOARD_QUARANTINED' })
+      expect(() => board.getBoard('sw-errors')).toThrowError(SwarmError)
+      try {
+        board.getBoard('sw-errors')
+      } catch (error) {
+        expect(error).toMatchObject({ code: 'SWARM_BOARD_QUARANTINED' })
+        expect((error as Error).cause).toMatchObject({ code: 'unknown-state' })
+      }
+      await expect(board.markMemberStarted('sw-errors', 'reader', 2)).rejects.toMatchObject({ code: 'SWARM_BOARD_QUARANTINED' })
+      await domain.close()
+    } finally {
+      await ctx.fiber.dispose()
+    }
   })
 })

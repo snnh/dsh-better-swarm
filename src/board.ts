@@ -1,11 +1,14 @@
-/** Durable board service over the storage domain, with wait notifications. @module @snnh/dsh-swarm/board */
+/** Durable board service over the storage domain, with wait notifications. @module @snnh/dsh-better-swarm/board */
 import type { ResolvedConfig } from './config.ts'
 import { SwarmError } from './error.ts'
-import { digestBoardState, findWaitHits, readBoardState } from './board-logic.ts'
+import { boundWaitResult, digestBoardState, findWaitHits, readBoardState, selectWaitHits } from './board-logic.ts'
 import type { BoardReadOptions, BoardWaitOptions, BoardWaitResult } from './board-logic.ts'
 import type { BoardReadResult } from './board-format.ts'
 import type { SwarmBoardDomain, SwarmBoardKind, SwarmBoardPost, SwarmBoardRecord, SwarmPostPriority } from './board-types.ts'
 import type { SwarmBoardObserver } from './projection.ts'
+import { HarnessError } from '@deepseek-ai/dsh-error'
+import { DomainError } from '@deepseek-ai/dsh-storage-domain'
+import { ToolArgsError } from '@deepseek-ai/dsh-tools'
 
 /** New post fields accepted by the board service. */
 export interface BoardPostInput {
@@ -29,6 +32,35 @@ function truncateText(text: string, limit: number): string {
   return text.length > limit ? `${text.slice(0, Math.max(0, limit - 1))}…` : text
 }
 
+function classifyBoardError(error: unknown, action: 'read' | 'write'): HarnessError {
+  if (error instanceof HarnessError) return error
+  const detail = error instanceof Error ? error.message : String(error)
+  if (error instanceof Error && error.name === 'StorageError') {
+    const code: unknown = Reflect.get(error, 'code')
+    if (code === 'unknown-state') {
+      return new SwarmError('SWARM_BOARD_QUARANTINED', `swarm: board storage is quarantined after an unknown backend state while ${action === 'read' ? 'reading' : 'persisting'} the discussion board: ${detail}`, { cause: error })
+    }
+    if (code === 'closed') {
+      return new SwarmError('SWARM_BOARD_UNAVAILABLE', `swarm: board storage is closed while ${action === 'read' ? 'reading' : 'persisting'} the discussion board: ${detail}`, { cause: error })
+    }
+  }
+  if (error instanceof DomainError) {
+    if (error.code === 'closed') {
+      return new SwarmError('SWARM_BOARD_UNAVAILABLE', `swarm: board domain is closed while ${action === 'read' ? 'reading' : 'persisting'} the discussion board: ${detail}`, { cause: error })
+    }
+    if (error.code === 'missing-key' && action === 'write') {
+      return new SwarmError('SWARM_BOARD_NOT_FOUND', `swarm board is not available: ${detail}`, { cause: error })
+    }
+    if (error.code === 'invalid-record' || error.code === 'facet-unsupported') {
+      return new SwarmError('SWARM_BOARD_UNAVAILABLE', `swarm: board storage is unavailable while ${action === 'read' ? 'reading' : 'persisting'} the discussion board: ${detail}`, { cause: error })
+    }
+  }
+  if (action === 'write') {
+    return new SwarmError('SWARM_BOARD_WRITE_FAILED', `swarm: could not persist the discussion board: ${detail}`, { cause: error })
+  }
+  return new SwarmError('SWARM_BOARD_UNAVAILABLE', `swarm: could not read the discussion board: ${detail}`, { cause: error })
+}
+
 /** Durable board operations with an in-process change notification for waits. */
 export class SwarmBoardService {
   private readonly boards
@@ -46,9 +78,7 @@ export class SwarmBoardService {
     try {
       return await operation()
     } catch (error) {
-      if (error instanceof SwarmError) throw error
-      const detail = error instanceof Error ? error.message : String(error)
-      throw new SwarmError('SWARM_BOARD_WRITE_FAILED', `swarm: could not persist the discussion board: ${detail}`, { cause: error })
+      throw classifyBoardError(error, 'write')
     }
   }
 
@@ -63,12 +93,16 @@ export class SwarmBoardService {
 
   /** Read one board, or undefined when it is not stored. */
   getBoard(id: string): SwarmBoardRecord | undefined {
-    return this.boards.get(id)
+    try {
+      return this.boards.get(id)
+    } catch (error) {
+      throw classifyBoardError(error, 'read')
+    }
   }
 
   /** Read one board or fail with `SWARM_BOARD_NOT_FOUND`. */
   requireBoard(id: string): SwarmBoardRecord {
-    const board = this.boards.get(id)
+    const board = this.getBoard(id)
     if (board === undefined) {
       throw new SwarmError('SWARM_BOARD_NOT_FOUND', `swarm board "${id}" is not available`)
     }
@@ -81,7 +115,7 @@ export class SwarmBoardService {
     let appended: SwarmBoardPost | undefined
     await this.write(() => this.boards.update(swarmId, (current) => {
       if (!current.members.some(member => member.name === from)) {
-        throw new SwarmError('SWARM_BOARD_NOT_FOUND', `swarm member "${from}" is not on board "${swarmId}"`)
+        throw new ToolArgsError([`swarm member "${from}" is not on board "${swarmId}"`])
       }
       const truncated = input.text.length > this.config.maxPostChars
       const seq = current.posts.length + 1
@@ -132,8 +166,9 @@ export class SwarmBoardService {
       const members = current.members.map((member) => {
         if (member.name !== name) return member
         changed = true
+        const { reason: _previousReason, ...withoutReason } = member
         return {
-          ...member,
+          ...withoutReason,
           status,
           endedAt: at,
           ...(storedReason === undefined ? {} : { reason: storedReason }),
@@ -221,31 +256,29 @@ export class SwarmBoardService {
       const board = this.requireBoard(swarmId)
       const hits = findWaitHits(board, { ...options, since: offset })
       if (hits.length > 0) {
-        const selected = hits.length > this.config.boardRecentPosts
-          ? hits.slice(-this.config.boardRecentPosts)
-          : hits
+        const selected = selectWaitHits(hits, this.config, board.posts.length)
         return {
           outcome: 'hit',
-          entries: selected,
+          entries: selected.entries,
           offset: board.posts.length,
-          ...(hits.length > selected.length ? { note: `showing latest ${selected.length} of ${hits.length} matching posts` } : {}),
+          ...(selected.note === undefined ? {} : { note: selected.note }),
         }
       }
       if (options.from !== undefined) {
         const target = board.members.find(member => member.name === options.from)
         if (target !== undefined && (target.status === 'completed' || target.status === 'failed' || target.status === 'aborted')) {
-          return {
+          return boundWaitResult({
             outcome: 'terminal',
             entries: [],
             offset: board.posts.length,
             note: `${target.name} ${target.status}${target.reason === undefined ? '' : `: ${target.reason}`} (no new posts)`,
-          }
+          }, this.config)
         }
       }
       offset = board.posts.length
       const remaining = deadline - Date.now()
       if (remaining <= 0) {
-        return { outcome: 'timeout', entries: [], offset: board.posts.length, note: `timeout after ${effective}s` }
+        return boundWaitResult({ outcome: 'timeout', entries: [], offset: board.posts.length, note: `timeout after ${effective}s` }, this.config)
       }
       const change = await this.waitForChange(signal, remaining)
       if (change === 'aborted') signal.throwIfAborted()

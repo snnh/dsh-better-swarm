@@ -1,4 +1,4 @@
-/** Session panel Swarm activity icon and expanded board view. @module @snnh/dsh-swarm/client/SwarmPanel */
+/** Session panel Swarm activity icon and expanded board view. @module @snnh/dsh-better-swarm/client/SwarmPanel */
 import type { ReactNode } from 'react';
 import type { PropsLocale, PropsRuntime } from '@deepseek-ai/dsh-client-ui-slots/client';
 import type { NS } from './locales.ts';

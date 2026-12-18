@@ -1,4 +1,6 @@
-/** Defensive parsers for raw Swarm tool arguments and persisted result metadata. @module @snnh/dsh-swarm/client/card-model */
+/** Defensive parsers for raw Swarm tool arguments and persisted result metadata. @module @snnh/dsh-better-swarm/client/card-model */
+import type { StartedToolCallViewProps } from '@deepseek-ai/dsh-client-ui-tool/client'
+
 /** One item shown in the Swarm card. */
 export interface SwarmCardItem {
   readonly task: string
@@ -169,4 +171,42 @@ export function parseSwarmMeta(meta: unknown): SwarmCardMeta | undefined {
     ...(boardDigest === undefined ? {} : { boardDigest }),
     ...(synthesis === undefined ? {} : { synthesis }),
   }
+}
+
+/**
+ * Whether persisted result metadata marks a settled call as stopped.
+ * @param meta - unvalidated tool-result metadata.
+ * @returns true when metadata carries a boolean `stopped: true` flag.
+ */
+export function isStoppedMeta(meta: unknown): boolean {
+  return typeof meta === 'object' && meta !== null && !Array.isArray(meta)
+    && (meta as Record<string, unknown>).stopped === true
+}
+
+/**
+ * Flatten a settled tool result's content blocks to display text: text blocks
+ * verbatim and other blocks as pretty JSON. Empty failure content falls back
+ * to the structured error's `name: code` line.
+ * @param block - a running or settled tool call block.
+ * @returns flattened text, or null when the block is unsettled or has no content.
+ */
+export function resultText(block: StartedToolCallViewProps['block']): string | null {
+  if (!('kind' in block)) return null
+  const parts: string[] = []
+  for (const item of block.content) {
+    parts.push(item.type === 'text' ? item.text : JSON.stringify(item, null, 2))
+  }
+  if (parts.length === 0 && block.error !== undefined) parts.push(`${block.error.name}: ${block.error.code}`)
+  const text = parts.reduce((joined, part, index) => joined + (index === 0 || joined.endsWith('\n') ? '' : '\n') + part, '')
+  return text.length > 0 ? text : null
+}
+
+/**
+ * Return the first line of a display string.
+ * @param text - display text.
+ * @returns text up to the first newline.
+ */
+export function firstLine(text: string): string {
+  const newline = text.indexOf('\n')
+  return newline === -1 ? text : text.slice(0, newline)
 }

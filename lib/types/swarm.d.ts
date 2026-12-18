@@ -14,6 +14,7 @@ export declare class SwarmEngine {
     private readonly recorder;
     private readonly capacityWaiters;
     private readonly stepGuards;
+    private admission;
     /**
      * @param ctx - plugin context with subagents, agents, optional LLM, and model-role services.
      * @param config - resolved plugin configuration.
@@ -23,6 +24,7 @@ export declare class SwarmEngine {
      */
     constructor(ctx: Context, config: ResolvedConfig, board: SwarmBoardService, membership: SwarmMembership, recorder: SwarmRecorder);
     private waitForCapacity;
+    private withAdmission;
     private startWithCapacity;
     private warn;
     private safeAbortQueued;

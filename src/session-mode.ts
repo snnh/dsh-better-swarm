@@ -1,4 +1,4 @@
-/** Per-session Swarm mode resolution, persistence, and the `/swarm` command. @module @snnh/dsh-swarm/session-mode */
+/** Per-session Swarm mode resolution, persistence, and the `/swarm` command. @module @snnh/dsh-better-swarm/session-mode */
 import type { Context } from '@deepseek-ai/cordis'
 import type { Agent } from '@deepseek-ai/dsh-agent'
 import type { Session } from '@deepseek-ai/dsh-session'
@@ -6,6 +6,7 @@ import type { ProjectionHandle } from '@deepseek-ai/dsh-session-projection'
 import { appendPluginRecord } from '@deepseek-ai/dsh-session-store'
 import { SubagentError } from '@deepseek-ai/dsh-subagent'
 import type {} from '@deepseek-ai/dsh-commands'
+import { isSessionRoot } from './membership.ts'
 import type { SwarmProjectionState } from './projection.ts'
 
 /** Resolves effective Swarm mode for Sessions and owns the `/swarm` command. */
@@ -44,14 +45,8 @@ export class SwarmModeController {
    * @returns whether Swarm tools are enabled for the agent's tree.
    */
   enabledForAgent(agent: Agent): boolean {
-    let root: Agent
-    try {
-      root = this.ctx.subagents.rootOf(agent)
-    } catch (error) {
-      if (error instanceof SubagentError && error.code === 'UNAUTHORIZED') return false
-      throw error
-    }
-    return this.effective(root.session)
+    if (!isSessionRoot(this.ctx, agent)) return false
+    return this.effective(agent.session)
   }
 
   /** Save an explicit selection on one root Session and refresh tool visibility immediately. */

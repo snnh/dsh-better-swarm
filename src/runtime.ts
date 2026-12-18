@@ -1,6 +1,6 @@
-/** Plugin-scoped cancellation and active task tracking. @module @snnh/dsh-swarm/runtime */
+/** Plugin-scoped cancellation and active task tracking. @module @snnh/dsh-better-swarm/runtime */
 import { HarnessError } from '@deepseek-ai/dsh-error'
-import { SwarmAbortError } from './error.ts'
+import { SwarmAbortError, SwarmError } from './error.ts'
 
 function reasonMessage(reason: unknown): string | undefined {
   if (reason === undefined) return undefined
@@ -16,6 +16,7 @@ function reasonMessage(reason: unknown): string | undefined {
 export class SwarmRuntime {
   private readonly controller = new AbortController()
   private readonly tasks = new Set<Promise<unknown>>()
+  private disposing = false
 
   /** Cancellation owned by the plugin lifetime. */
   get signal(): AbortSignal {
@@ -29,8 +30,11 @@ export class SwarmRuntime {
    * @returns the operation result.
    */
   track<T>(callerSignal: AbortSignal, operation: (signal: AbortSignal) => Promise<T>): Promise<T> {
+    if (this.disposing) {
+      return Promise.reject(new SwarmError('SWARM_DISABLED', 'swarm runtime is shutting down; retry after the plugin reloads'))
+    }
     const signal = AbortSignal.any([callerSignal, this.controller.signal])
-    const task = operation(signal).catch((error: unknown) => {
+    const task = Promise.resolve().then(() => operation(signal)).catch((error: unknown) => {
       if (!signal.aborted) throw error
       if (error instanceof HarnessError) throw error
       if (error !== signal.reason && !(error instanceof Error && error.name === 'AbortError')) throw error
@@ -43,7 +47,10 @@ export class SwarmRuntime {
 
   /** Abort active work and wait for every tracked task to settle. */
   async dispose(): Promise<void> {
+    this.disposing = true
     this.controller.abort()
-    await Promise.allSettled([...this.tasks])
+    while (this.tasks.size > 0) {
+      await Promise.allSettled([...this.tasks])
+    }
   }
 }

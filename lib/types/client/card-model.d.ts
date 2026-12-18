@@ -1,4 +1,5 @@
-/** Defensive parsers for raw Swarm tool arguments and persisted result metadata. @module @snnh/dsh-swarm/client/card-model */
+/** Defensive parsers for raw Swarm tool arguments and persisted result metadata. @module @snnh/dsh-better-swarm/client/card-model */
+import type { StartedToolCallViewProps } from '@deepseek-ai/dsh-client-ui-tool/client';
 /** One item shown in the Swarm card. */
 export interface SwarmCardItem {
     readonly task: string;
@@ -58,4 +59,24 @@ export declare function parseSwarmArgs(raw: string | undefined): SwarmCardArgs |
  * @returns normalized result metadata when valid.
  */
 export declare function parseSwarmMeta(meta: unknown): SwarmCardMeta | undefined;
+/**
+ * Whether persisted result metadata marks a settled call as stopped.
+ * @param meta - unvalidated tool-result metadata.
+ * @returns true when metadata carries a boolean `stopped: true` flag.
+ */
+export declare function isStoppedMeta(meta: unknown): boolean;
+/**
+ * Flatten a settled tool result's content blocks to display text: text blocks
+ * verbatim and other blocks as pretty JSON. Empty failure content falls back
+ * to the structured error's `name: code` line.
+ * @param block - a running or settled tool call block.
+ * @returns flattened text, or null when the block is unsettled or has no content.
+ */
+export declare function resultText(block: StartedToolCallViewProps['block']): string | null;
+/**
+ * Return the first line of a display string.
+ * @param text - display text.
+ * @returns text up to the first newline.
+ */
+export declare function firstLine(text: string): string;
 //# sourceMappingURL=card-model.d.ts.map

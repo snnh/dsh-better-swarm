@@ -10,6 +10,7 @@
   },
   "include": [
     "src/client",
+    "src/css-modules.d.ts",
     "src/swarm-types.ts",
     "src/projection-types.ts"
   ],

@@ -1,4 +1,4 @@
-/** Host session projection, plugin-record writers, and recorder for Swarm UI state. @module @snnh/dsh-swarm/projection */
+/** Host session projection, plugin-record writers, and recorder for Swarm UI state. @module @snnh/dsh-better-swarm/projection */
 import { z } from 'zod'
 import type { Context } from '@deepseek-ai/cordis'
 import { appendPluginRecord, pluginRecordOf } from '@deepseek-ai/dsh-session-store'
@@ -115,7 +115,6 @@ function applySwarmRecord(state: SwarmProjectionState, event: SessionEvent): Swa
   if (event.seq < state.inheritedEventCount) return state
   const record = pluginRecordOf(event)
   if (record === undefined) return state
-  if (state.failure !== undefined) return state
   try {
     switch (record.type) {
       case 'plugin:swarm/mode': {
@@ -128,7 +127,7 @@ function applySwarmRecord(state: SwarmProjectionState, event: SessionEvent): Swa
         const board = {
           id: data.swarmId,
           createdAt: data.createdAt,
-          updatedAt: data.createdAt,
+          updatedAt: event.time,
           members: data.members,
           posts: [],
         }
@@ -144,8 +143,9 @@ function applySwarmRecord(state: SwarmProjectionState, event: SessionEvent): Swa
             if (member.name !== data.member) return member
             memberChanged = true
             const terminal = data.status === 'completed' || data.status === 'failed' || data.status === 'aborted'
+            const { reason: _previousReason, ...withoutReason } = member
             return {
-              ...member,
+              ...withoutReason,
               status: data.status,
               ...(data.status === 'started' ? { startedAt: data.at } : {}),
               ...(terminal ? { endedAt: data.at } : {}),
@@ -154,7 +154,7 @@ function applySwarmRecord(state: SwarmProjectionState, event: SessionEvent): Swa
           })
           if (!memberChanged) return board
           changed = true
-          return { ...board, members, updatedAt: data.at }
+          return { ...board, members, updatedAt: event.time }
         })
         return changed ? { ...state, swarms } : state
       }
@@ -178,7 +178,7 @@ function applySwarmRecord(state: SwarmProjectionState, event: SessionEvent): Swa
           return {
             ...board,
             endedAt: data.endedAt,
-            updatedAt: data.endedAt,
+            updatedAt: event.time,
             outcome: data.outcome,
             ...(data.digest === undefined ? {} : { digest: data.digest }),
             ...(data.synthesis === undefined ? {} : { synthesis: data.synthesis }),
@@ -189,7 +189,7 @@ function applySwarmRecord(state: SwarmProjectionState, event: SessionEvent): Swa
       default: return state
     }
   } catch (error) {
-    return { ...state, failure: error instanceof Error ? error.message : String(error) }
+    return { ...state, failure: state.failure ?? (error instanceof Error ? error.message : String(error)) }
   }
 }
 
@@ -215,7 +215,7 @@ export function createSwarmProjection(defaultEnabled: boolean): Omit<ProjectionD
   }
   return {
     key: 'swarm',
-    stateVersion: 1,
+    stateVersion: 2,
     stateSchema,
     init: (_header, inheritedEventCount: SessionLogOffset): SwarmProjectionState => ({
       inheritedEventCount,
@@ -354,11 +354,6 @@ export class SwarmRecorder implements SwarmBoardObserver {
       ...(digest === undefined ? {} : { digest }),
       ...(synthesis === undefined ? {} : { synthesis: snapshotSynthesis(synthesis) }),
     })
-    this.sessions.delete(swarmId)
-  }
-
-  /** Release a Session binding after a failed start. */
-  detach(swarmId: string): void {
     this.sessions.delete(swarmId)
   }
 }

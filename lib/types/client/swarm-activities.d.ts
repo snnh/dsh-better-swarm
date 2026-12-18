@@ -1,6 +1,6 @@
-/** Pure Client projections for the Session panel Swarm activity. @module @snnh/dsh-swarm/client/swarm-activities */
+/** Pure Client projections for the Session panel Swarm activity. @module @snnh/dsh-better-swarm/client/swarm-activities */
 import type { SessionPanelActivityItem } from '@deepseek-ai/dsh-client-ui-session-panel/client';
-import type { SwarmBoardSnapshot, SwarmMemberSnapshot, SwarmProjectionView } from '../swarm-types.ts';
+import type { SwarmBoardSnapshot, SwarmProjectionView } from '../swarm-types.ts';
 import type { SwarmKey } from './locales.ts';
 /** Translator bound to the Swarm dictionary. */
 export type SwarmTranslate = (key: SwarmKey, params?: Record<string, string | number>) => string;
@@ -8,8 +8,8 @@ export type SwarmTranslate = (key: SwarmKey, params?: Record<string, string | nu
 export declare function shortSwarmId(id: string): string;
 /** Truncate a display string with a single ellipsis. */
 export declare function clipText(text: string, limit: number): string;
-/** Localized member status label. */
-export declare function memberStatusLabel(status: SwarmMemberSnapshot['status'], t: SwarmTranslate): string;
+/** Localized member status label; unknown persisted statuses fall back to localized "unknown". */
+export declare function memberStatusLabel(status: string, t: SwarmTranslate): string;
 /** Localized post kind label. */
 export declare function postKindLabel(kind: string, t: SwarmTranslate): string;
 /** Derive one board activity status from member states and its ending. */

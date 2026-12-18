@@ -1,14 +1,15 @@
-/** Swarm Client copy in English and Chinese. @module @snnh/dsh-swarm/client/locales */
+/** Swarm Client copy in English and Chinese. @module @snnh/dsh-better-swarm/client/locales */
 export declare const NS = "swarm";
 export declare const en: {
-    readonly title: 'Swarm';
-    readonly 'mode.label': 'Swarm';
+    readonly 'mode.label': 'Better Swarm';
     readonly 'mode.on': 'On';
     readonly 'mode.off': 'Off';
     readonly 'mode.pending': 'Saving…';
     readonly 'mode.failed': 'Could not change Swarm mode: {message}';
+    readonly 'mode.unavailable': 'The /swarm command is not available in this session.';
+    readonly 'mode.commandFailed': 'The /swarm command failed.';
     readonly 'mode.description': 'When on, agents in this session can start parallel swarms and coordinate on a shared board.';
-    readonly 'activity.title': 'Swarm';
+    readonly 'activity.title': 'Better Swarm';
     readonly 'activity.item': 'Swarm {id} · {summary}';
     readonly 'activity.progress': '{done}/{total} done';
     readonly 'activity.activeCount': '{count} active';
@@ -22,6 +23,8 @@ export declare const en: {
     readonly 'activity.synthesis': 'Synthesis';
     readonly 'activity.synthesisFailed': 'Synthesis failed: {message}';
     readonly 'activity.synthesisTruncated': 'Report truncated for display';
+    readonly 'activity.noReport': 'No report returned';
+    readonly 'activity.unknownError': 'unknown error';
     readonly 'activity.digest': 'Board digest';
     readonly 'activity.privateTo': 'private to {name}';
     readonly 'activity.task': 'Task: {task}';
@@ -31,6 +34,7 @@ export declare const en: {
     readonly 'activity.status.completed': 'done';
     readonly 'activity.status.failed': 'failed';
     readonly 'activity.status.aborted': 'aborted';
+    readonly 'activity.status.unknown': 'unknown';
     readonly 'activity.kind.finding': 'finding';
     readonly 'activity.kind.question': 'question';
     readonly 'activity.kind.request': 'request';
@@ -38,31 +42,31 @@ export declare const en: {
     readonly 'activity.kind.progress': 'progress';
     readonly 'activity.kind.decision': 'decision';
     readonly 'activity.priorityHigh': 'urgent';
-    readonly 'tool.title': 'Swarm';
+    readonly 'time.locale': 'en';
+    readonly 'tool.title': 'Better Swarm';
     readonly 'tool.preparing': 'Preparing swarm…';
     readonly 'tool.running': '{count} members running';
+    readonly 'tool.state.running': 'Running';
     readonly 'tool.summary': '{total} members · {succeeded} succeeded · {failed} failed';
     readonly 'tool.aborted': '{count} aborted';
     readonly 'tool.failed': 'Swarm failed';
+    readonly 'tool.stopped': 'Swarm stopped';
+    readonly 'tool.empty': 'No output';
     readonly 'tool.items': 'Items';
     readonly 'tool.members': 'Members';
     readonly 'tool.synthesis': 'Synthesis';
     readonly 'tool.synthesisFailed': 'Synthesis failed';
     readonly 'tool.synthesisTruncated': 'Report truncated at the output limit';
+    readonly 'tool.noReport': 'No report returned';
     readonly 'tool.digest': 'Board digest';
     readonly 'tool.output': 'Output';
     readonly 'tool.inspect': 'Inspect';
     readonly 'tool.noConclusion': '(no final text)';
     readonly 'tool.truncated': 'truncated';
-    readonly 'tool.task': 'Task';
-    readonly 'tool.status.completed': 'done';
-    readonly 'tool.status.failed': 'failed';
-    readonly 'tool.status.aborted': 'aborted';
     readonly 'tool.noMembers': 'No member results';
     readonly 'board.post.title': 'Post to swarm board';
     readonly 'board.post.summary': 'Posted {id} to swarm board';
     readonly 'board.post.running': 'Posting to swarm board…';
-    readonly 'board.post.kind': '{kind}';
     readonly 'board.read.title': 'Read swarm board';
     readonly 'board.read.summary': 'Swarm board read';
     readonly 'board.read.running': 'Reading swarm board…';
@@ -76,6 +80,10 @@ export declare const en: {
     readonly 'board.wait.hit': 'Received swarm activity';
     readonly 'board.inspect': 'Inspect';
     readonly 'board.noOutput': 'No board output';
+    readonly 'board.state.preparing': 'Preparing';
+    readonly 'board.state.running': 'Running';
+    readonly 'board.state.failed': 'Failed';
+    readonly 'board.state.stopped': 'Stopped';
 };
 /** Every locale key owned by the Swarm Client plugin. */
 export type SwarmKey = keyof typeof en;

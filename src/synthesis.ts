@@ -1,4 +1,4 @@
-/** Optional no-tool synthesis call over the DSH LLM service. @module @snnh/dsh-swarm/synthesis */
+/** Optional no-tool synthesis call over the DSH LLM service. @module @snnh/dsh-better-swarm/synthesis */
 import type { Context } from '@deepseek-ai/cordis'
 import { BlockAssembler } from '@deepseek-ai/dsh-llm'
 import { extractTextContent } from '@deepseek-ai/dsh-llm/message'
@@ -25,6 +25,7 @@ export interface SynthesisReply {
  * @param system - synthesis system prompt.
  * @param userText - member conclusions, task template, and board digest.
  * @param signal - cancellation.
+ * @param maxChars - maximum characters kept from the report.
  * @returns report text and whether the model stopped at its output limit.
  */
 export async function runSynthesis(
@@ -33,6 +34,7 @@ export async function runSynthesis(
   system: string,
   userText: string,
   signal: AbortSignal,
+  maxChars: number,
 ): Promise<SynthesisReply> {
   const llm = ctx.get('llm')
   if (llm === undefined) {
@@ -69,5 +71,6 @@ export async function runSynthesis(
   if (report.length === 0) {
     throw new SwarmError('SWARM_SYNTHESIS_FAILED', 'swarm synthesis returned no visible text')
   }
-  return { report, truncated: finish.kind === 'max-tokens' }
+  const capped = report.length > maxChars
+  return { report: capped ? `${report.slice(0, Math.max(0, maxChars - 1))}…` : report, truncated: finish.kind === 'max-tokens' || capped }
 }

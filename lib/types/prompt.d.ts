@@ -1,4 +1,4 @@
-/** Model-facing prompts for swarm members and the optional synthesis round. @module @snnh/dsh-swarm/prompt */
+/** Model-facing prompts for swarm members and the optional synthesis round. @module @snnh/dsh-better-swarm/prompt */
 import type { ResolvedConfig } from './config.ts';
 import type { SwarmMemberRecord } from './board-types.ts';
 import type { SpawnSwarmResult, SwarmMemberOutcome } from './spawn-types.ts';

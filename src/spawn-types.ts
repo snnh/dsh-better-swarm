@@ -1,4 +1,4 @@
-/** Shared result and request types for swarm spawning. @module @snnh/dsh-swarm/spawn-types */
+/** Shared result and request types for swarm spawning. @module @snnh/dsh-better-swarm/spawn-types */
 /** Normalized one swarm item after call-level defaults are merged. */
 export interface SwarmItemSpec {
   readonly task: string
