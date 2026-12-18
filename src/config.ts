@@ -6,6 +6,8 @@ import { SwarmError } from './error.ts'
 export interface Config {
   /** Register swarm tools while true; defaults to true. */
   enabled?: boolean
+  /** Default per-session Swarm mode when a Session has no saved selection; defaults to true. */
+  defaultEnabled?: boolean
   /** Registered DSH subagent provider used for every member; defaults to `spawn`. */
   provider?: string
   /** Maximum swarm items in one call; defaults to 16, range 2–64. */
@@ -16,6 +18,8 @@ export interface Config {
   maxPostChars?: number
   /** Maximum characters kept from one member conclusion; defaults to 64000, range 1–1000000. */
   maxConclusionChars?: number
+  /** Default maximum model steps per member; omitted means unlimited, range 1–1000. */
+  memberMaxTurns?: number
   /** Default `swarm_wait` timeout in seconds; defaults to 120, range 1–3600. */
   defaultWaitTimeoutSeconds?: number
   /** Maximum `swarm_wait` timeout in seconds; defaults to 300, range 1–3600. */
@@ -49,11 +53,13 @@ export interface Config {
 /** Validated swarm settings with defaults resolved. */
 export interface ResolvedConfig {
   readonly enabled: boolean
+  readonly defaultEnabled: boolean
   readonly provider: string
   readonly maxMembers: number
   readonly maxConcurrentMembers: number
   readonly maxPostChars: number
   readonly maxConclusionChars: number
+  readonly memberMaxTurns?: number
   readonly defaultWaitTimeoutSeconds: number
   readonly maxWaitTimeoutSeconds: number
   readonly boardRecentPosts: number
@@ -73,11 +79,13 @@ export interface ResolvedConfig {
 /** Loader-facing configuration schema with defaults and bounds. */
 export const Config: z<Config> = z.object({
   enabled: z.boolean().default(true),
+  defaultEnabled: z.boolean().default(true),
   provider: z.string().min(1).default('spawn'),
   maxMembers: z.number().step(1).min(2).max(64).default(16),
   maxConcurrentMembers: z.number().step(1).min(1).max(64).default(4),
   maxPostChars: z.number().step(1).min(1).max(4000).default(500),
   maxConclusionChars: z.number().step(1).min(1).max(1_000_000).default(64_000),
+  memberMaxTurns: z.number().step(1).min(1).max(1000),
   defaultWaitTimeoutSeconds: z.number().step(1).min(1).max(3600).default(120),
   maxWaitTimeoutSeconds: z.number().step(1).min(1).max(3600).default(300),
   boardRecentPosts: z.number().step(1).min(1).max(500).default(50),
@@ -126,13 +134,18 @@ export function resolveConfig(config: Config = {}): ResolvedConfig {
   }
   const defaultRole = nonEmpty('defaultRole', config.defaultRole)
   const agentPreset = nonEmpty('agentPreset', config.agentPreset)
+  const memberMaxTurns = config.memberMaxTurns === undefined
+    ? undefined
+    : boundedInteger('memberMaxTurns', config.memberMaxTurns, 1, 1, 1000)
   return {
     enabled: config.enabled ?? true,
+    defaultEnabled: config.defaultEnabled ?? true,
     provider,
     maxMembers: boundedInteger('maxMembers', config.maxMembers, 16, 2, 64),
     maxConcurrentMembers: boundedInteger('maxConcurrentMembers', config.maxConcurrentMembers, 4, 1, 64),
     maxPostChars: boundedInteger('maxPostChars', config.maxPostChars, 500, 1, 4000),
     maxConclusionChars: boundedInteger('maxConclusionChars', config.maxConclusionChars, 64_000, 1, 1_000_000),
+    ...(memberMaxTurns === undefined ? {} : { memberMaxTurns }),
     defaultWaitTimeoutSeconds,
     maxWaitTimeoutSeconds,
     boardRecentPosts: boundedInteger('boardRecentPosts', config.boardRecentPosts, 50, 1, 500),

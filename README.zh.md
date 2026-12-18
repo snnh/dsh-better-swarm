@@ -1,10 +1,10 @@
 ---
-description: "面向 DeepSeek Harness 0.3 的并行子代理集群插件：耐久共享协作板、等待、摘要与可选合成报告。"
+description: "面向 DeepSeek Harness 0.3 的并行子代理集群插件：耐久共享协作板、Web UI、等待、摘要与可选合成报告。"
 ---
 
 # @snnh/dsh-swarm
 
-面向 DeepSeek Harness 0.3 的 Host 插件：用同一个提示词模板并行派生一组子代理，通过耐久的共享协作板互相协作，等待队友输入（不额外消耗 LLM 轮次），并可选地通过一次无工具合成调用合并结论。工具集合参考 Open Web Code 的 A4 Swarm 工作流，并适配 DSH 子代理、按 Agent 作用域注入工具、storageDomain 与角色/模型路由。
+面向 DeepSeek Harness 0.3 的 Host 与 Web Client 插件：用同一个提示词模板并行派生一组子代理，通过耐久的共享协作板互相协作，等待队友输入（不额外消耗 LLM 轮次），并可选地通过一次无工具合成调用合并结论。工具集合参考 Open Web Code 的 A4 Swarm 工作流，并适配 DSH 子代理、按 Agent 作用域注入工具、storageDomain 与角色/模型路由。浏览器端增加了会话面板的 Swarm 区域、模型菜单的 Swarm 开关、`/swarm` 命令回执和独立的聊天工具卡片。
 
 ## 安装
 
@@ -22,26 +22,30 @@ dsh plugin --profile <profile> add @snnh/dsh-swarm
   config: {}
 ```
 
-标准 `base` 组合已提供 `subagents`、`agents`、`tools`、`storage`、`storage-domain` 与 `spawn` 子代理提供方。若改配其他子代理提供方，必须是本地 continuable 提供方。已验证基线为 DSH 0.3.0-rc.3；更新的 0.3.x 版本可能调整这些 seam。
+标准 `base` 组合已提供 `subagents`、`agents`、`tools`、`storage`、`storage-domain`、`sessionProjections` 与 `spawn` 子代理提供方。Web UI 通过包的 `./client` 导出在组合了 web app bundle 的 profile 中加载（`dsh.client.platform: web`）；无头组合只要挂载了 `dsh-commands`，仍然拥有工具、投影和 `/swarm` 命令。若改配其他子代理提供方，必须是本地 continuable 提供方。已验证基线为 DSH 0.3.0-rc.3；更新的 0.3.x 版本可能调整这些 seam。
 
 ## 工具
 
 | 工具 | 可见范围 | 作用 |
 |---|---|---|
-| `spawn_swarm` | 编排者 | 按模板启动 2–`maxMembers` 个成员，收集有序结论，并返回广播协作板摘要与可选合成。 |
+| `spawn_swarm` | Swarm 模式开启时的根 Agent | 按模板启动 2–`maxMembers` 个成员，收集有序结论，并返回广播协作板摘要与可选合成。 |
 | `swarm_board_post` | 仅活跃 swarm 成员 | 发布广播或私聊 findings、questions、requests、blockers、progress、decisions。 |
 | `swarm_board_read` | 仅活跃 swarm 成员 | 读取协作板，支持增量 `since` 与 `kind`、`from`、`to`、`mine` 过滤。 |
 | `swarm_wait` | 仅活跃 swarm 成员 | 等待发给自己的私聊/@提及、任意其他成员帖子，或指定成员；目标进入终态时提前返回。 |
 
-协作板工具注册在 `AgentToolRegistry` 中，只对活跃 swarm 的实时成员可见；编排者、无关 Agent 与恢复后的非成员子代理不可见。
+每个工具都注册在 `AgentToolRegistry` 中，只对允许调用的 Agent 可见：编排者只有在会话 Swarm 模式开启时才能看到 `spawn_swarm`；活跃 swarm 成员只看到三个协作板工具；无关 Agent 与恢复后的非成员子代理看不到任何 Swarm 工具。
 
 ### `spawn_swarm`
 
-`prompt_template` 必须包含 `{{item}}`；每项替换占位符后必须得到互不相同的提示词。items 可以是字符串，也可以是包含 `task`、可选 `name`、可选 `agent_preset`，以及 `role` 或 `provider` + `model` + 可选 `reasoning_effort` 的对象。单项路由会整体替换调用级路由。接受 2 到 `maxMembers` 项。
+`prompt_template` 必须包含 `{{item}}`；每项替换占位符后必须得到互不相同的提示词。items 可以是字符串，也可以是包含 `task`、可选 `name`、可选 `agent_preset`、可选 `max_turns`，以及 `role` 或 `provider` + `model` + 可选 `reasoning_effort` 的对象。单项路由会整体替换调用级路由，单项 `max_turns` 会覆盖调用级 `max_turns`。接受 2 到 `maxMembers` 项。
 
 成员按 `maxConcurrentMembers` 并发启动。若 Host 子代理树容量已满导致 `ACTIVATION_LIMIT_REACHED`，插件会在容量释放后重试，因此大批量只会排队而不会直接失败。返回给编排者的只有成员最终结论（受 `maxConclusionChars` 限制，截断会标注）、广播协作板摘要与可选合成报告。单个成员失败会被隔离；全部成员失败时工具以 `SWARM_ALL_FAILED` 失败。
 
 成员收到的耐久初始任务包含 swarm id、位置、成员表（角色、模型、任务摘要）、协作板工作流和填充后的提示词。不新增 system prompt 段；成员初始任务与协作板工具结果都是普通的已记录子会话内容。
+
+### 成员轮数上限
+
+`max_turns`（调用级、单项级或配置 `memberMaxTurns`）限制每个成员的模型步数。插件观察成员 Session 的 `step/start` 事件；成员超过上限后，插件释放该成员的 activation，并将其记录为 `failed` 且 `stopReason: "max_turns"`，其他成员继续正常执行。上限必须是 1–1000 的整数；省略则不限。计数包含触发超限的那一步，因此上限为 1 时允许执行 1 个模型步，在第二个模型步开始时停止该成员。
 
 ### 路由与预设
 
@@ -69,18 +73,31 @@ dsh plugin --profile <profile> add @snnh/dsh-swarm
 
 传入 `synthesize: {}`（或路由字段）会在所有成员结束后额外执行一次无工具 LLM 调用。输入包含任务模板、成员结论与广播协作板摘要，要求输出按成员与模型归因的 Key findings / Disagreements / Risks / Decisions / Todos。路由使用 synthesize 的 role/provider/model 字段（遵循相同策略），省略时使用父路由。合成失败会保留原始结论并显示失败说明，不会拖垮整次 swarm；取消仍会中止工具。
 
+## Web UI
+
+浏览器端在组合了 web app bundle 时通过包的 `./client` 导出注册。
+
+- **会话模式开关**：根会话模型菜单中的开关（与其他会话选项同列）。它显示 `swarm` 会话投影中的已保存或默认 Swarm 状态，并通过 Host 的 `/swarm on|off` 命令切换，失败时在菜单中提示。子会话隐藏该开关。
+- **会话面板 Swarm 区域**：位于 Shared tasks 之后、Background jobs 之前，在折叠的 island 中也显示。每个 Swarm 协作板作为一条活动行显示实时成员数与帖子数；展开后可看到带状态和任务摘要的成员表、带 kind/优先级/私聊标记的最新帖子、合成报告或失败说明，以及可折叠的协作板摘要。投影损坏时显示失败行，不影响面板其他部分。
+- **聊天工具卡片**：`spawn_swarm` 显示紧凑行（成员成功/失败统计，失败时显示错误首行），展开后显示合成报告、成员结论、任务和摘要；`swarm_board_post`、`swarm_board_read`、`swarm_wait` 显示带记录参数和输出的紧凑行。失败或中断的调用仍可通过标准 inspect 操作查看。
+- **`/swarm` 命令回执**：命令以 `command/run` + `command/done` 记录（`recordInput: false`，因为模式记录本身保存了有效负载）；`/swarm` 接受 `on`、`off` 或 `status`。
+
+会话模式保存在根会话日志的 `plugin:swarm/mode` 记录中。根会话只在该模式开启时向其 Agent 树暴露 `spawn_swarm`；已有会话默认取 `defaultEnabled`。`/swarm` 命令是可选的：组合了 `@deepseek-ai/dsh-commands` 时才会注册。没有该服务时，由其他插件或命令写入的模式变化仍会进入投影，但模型菜单开关会提示 `/swarm` 不可用。
+
 ## 配置
 
 默认值来自插件 Config schema；直接调用 `apply()` 时校验相同边界并抛出 `SWARM_CONFIG_INVALID`。
 
 | 字段 | 默认值 | 说明 |
 |---|---|---|
-| `enabled` | `true` | 为 true 时注册 swarm 工具。 |
+| `enabled` | `true` | 为 true 时挂载 Host 插件并注册工具、投影与 `/swarm` 命令。 |
+| `defaultEnabled` | `true` | 会话没有保存 `plugin:swarm/mode` 记录时使用的默认 Swarm 模式。 |
 | `provider` | `spawn` | 成员使用的本地 continuable 子代理提供方。 |
 | `maxMembers` | `16` | 单次 `spawn_swarm` 最大条目数（2–64）。 |
 | `maxConcurrentMembers` | `4` | 单次调用同时启动的成员上限（1–64），超出排队等待容量。 |
 | `maxPostChars` | `500` | 单条协作板帖保留的最大字符数（1–4000）。 |
 | `maxConclusionChars` | `64000` | 单个成员结论保留的最大字符数（1–1000000）。 |
+| `memberMaxTurns` | 未设置 | 每个成员默认最大模型步数（1–1000）；未设置则不限制。 |
 | `defaultWaitTimeoutSeconds` | `120` | `swarm_wait` 默认超时秒数（1–3600）。 |
 | `maxWaitTimeoutSeconds` | `300` | `swarm_wait` 超时上限秒数（1–3600），不得小于默认值。 |
 | `boardRecentPosts` | `50` | 聚合前保留的最近可见条目数（1–500）。 |
@@ -98,12 +115,12 @@ dsh plugin --profile <profile> add @snnh/dsh-swarm
 
 ## 已知限制
 
-- **实时状态仅限当前进程**：协作板记录保存在 storage domain，但活跃成员关系、成员工具作用域与容量等待器只存在于当前 Host 进程。Host 重启会中断活跃成员；恢复后的非成员子代理不会重新获得协作板工具。
-- **首版无 Web UI 与会话开关**：仅注册 Host 工具，不提供 Swarm 面板、卡片、输入区徽标或会话级开关；通过 `cordis.yml` 配置插件行。
-- **无逐成员最大轮数**：DSH 0.3 子代理不提供按子节点限制模型步数的接口；轮次预算需由 runtime governor 或预设策略控制。
+- **实时状态仅限当前进程**：协作板记录和 `swarm` 投影折叠会持久化，但活跃成员关系、按 Agent 的工具作用域与容量等待器只存在于当前 Host 进程。Host 重启会中断活跃成员；恢复后的非成员子代理不会重新获得协作板工具。
+- **模式切换基线**：`/swarm` 只修改模式记录，不会授予超出已配置提供方与预设策略的能力。工具可见范围跟随根会话模式并作用于整棵子代理树，因此关闭 Swarm 会阻止新的 `spawn_swarm` 调用，而已经运行的成员在结束前仍保留协作板工具。
+- **轮数上限粒度**：`max_turns` 统计模型步数（`step/start`），在超过上限的那一步开始后停止成员；单个长时间运行的模型请求不会被中途打断。
 - **提供方能力**：成员需要本地 continuable 提供方；显式路由需要提供方支持 `agentOptions`，预设需要支持 `agentPreset`。
 - **单记录协作板**：一次 swarm 的协作板是一个存储记录，超大协作板会产生整记录写开销；请合理设置聚合上限并保持帖子简洁。
-- **私聊仍记录在子会话日志中**：编排者摘要排除私聊，但成员自己的工具调用与结果仍按模型可见历史要求保留在其会话日志中。
+- **私聊仍记录在子会话日志中**：编排者摘要和 Web UI 展示的是根会话投影中的协作板帖子，成员自己的工具调用与结果仍按模型可见历史要求保留在其会话日志中；私聊可见性过滤作用于成员的协作板工具读取，不作用于本地 UI 中的根会话投影。
 - **无跨 swarm 协作板**：每次 `spawn_swarm` 调用拥有独立的协作板与成员表。
 
 ## 开发
@@ -115,4 +132,4 @@ npm test
 npm run build
 ```
 
-构建产物 `lib/` 随仓库提交并发布。许可证：MIT。
+`npm run build` 会编译 Host 与 Client 两个 face，并将浏览器端打包到 `lib/client.js`。构建产物 `lib/` 随仓库提交并发布。许可证：MIT。

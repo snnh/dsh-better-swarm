@@ -2,24 +2,10 @@
 import { z } from 'zod'
 import { defineDomain, domainTable } from '@deepseek-ai/dsh-storage-domain'
 import type { Domain } from '@deepseek-ai/dsh-storage-domain'
+import { SWARM_BOARD_KINDS, SWARM_MEMBER_STATUSES, SWARM_POST_PRIORITIES } from './swarm-types.ts'
+export { SWARM_BOARD_KINDS, SWARM_MEMBER_STATUSES, SWARM_POST_PRIORITIES, isSwarmBoardKind } from './swarm-types.ts'
 
-/** Collaboration kinds a member can attach to a board post. */
-export const SWARM_BOARD_KINDS = ['finding', 'question', 'request', 'blocker', 'progress', 'decision'] as const
-/** Collaboration kind of one board post. */
-export type SwarmBoardKind = (typeof SWARM_BOARD_KINDS)[number]
-/** Member lifecycle state persisted with the board roster. */
-export const SWARM_MEMBER_STATUSES = ['queued', 'started', 'completed', 'failed', 'aborted'] as const
-/** Lifecycle state of one swarm member. */
-export type SwarmMemberStatus = (typeof SWARM_MEMBER_STATUSES)[number]
-/** Post priority; high posts are marked in rendered output. */
-export const SWARM_POST_PRIORITIES = ['normal', 'high'] as const
-/** Priority of one board post. */
-export type SwarmPostPriority = (typeof SWARM_POST_PRIORITIES)[number]
-
-/** Check whether a string names a declared collaboration kind. */
-export function isSwarmBoardKind(value: string): value is SwarmBoardKind {
-  return (SWARM_BOARD_KINDS as readonly string[]).includes(value)
-}
+export type { SwarmBoardKind, SwarmMemberStatus, SwarmPostPriority } from './swarm-types.ts'
 
 const memberSchema = z.object({
   index: z.number().int().min(1),

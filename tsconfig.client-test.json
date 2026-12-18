@@ -1,0 +1,13 @@
+{
+  "extends": "./tsconfig.client.json",
+  "compilerOptions": {
+    "noEmit": true,
+    "rootDir": "."
+  },
+  "include": [
+    "src/client",
+    "src/swarm-types.ts",
+    "src/projection-types.ts",
+    "tests/client"
+  ]
+}

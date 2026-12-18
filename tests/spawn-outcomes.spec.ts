@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { errorResponse, memberTaskText, setupSwarm, textResponse, toolResultText } from './harness.ts'
+import { errorResponse, memberTaskText, setupSwarm, textResponse, toolCallResponse, toolResultText } from './harness.ts'
 
 describe('spawn_swarm outcomes', () => {
   it('isolates a failed member and keeps successful conclusions', async () => {
@@ -135,5 +135,32 @@ describe('spawn_swarm outcomes', () => {
     if (!result.isError) throw new Error('expected failure')
     expect(result.error.info?.code).toBe('INVALID_ARGS')
     expect(harness.adapter.requests).toHaveLength(0)
+  })
+
+  it('stops a member after max_turns and reports it as failed', async () => {
+    let loopRequests = 0
+    const harness = await setupSwarm({
+      handler: (options) => {
+        const own = memberTaskText(options)
+        if (own.includes('TASK-LOOP')) {
+          loopRequests += 1
+          return toolCallResponse(`read-${loopRequests}`, 'swarm_board_read', {})
+        }
+        return textResponse('fine result')
+      },
+    })
+    const result = await harness.call('spawn_swarm', {
+      prompt_template: 'Run {{item}}',
+      items: [{ task: 'TASK-LOOP', name: 'looper', max_turns: 1 }, { task: 'TASK-FINE', name: 'fine' }],
+    })
+    expect(result.isError).toBe(false)
+    if (result.isError) throw new Error(toolResultText(result))
+    const value = result.value as { succeeded: number; failed: number; members: Array<{ status: string; stopReason?: string; error?: string; conclusion?: string }> }
+    expect(value.succeeded).toBe(1)
+    expect(value.failed).toBe(1)
+    expect(value.members[0]).toMatchObject({ status: 'failed', stopReason: 'max_turns' })
+    expect(value.members[0]?.error).toContain('maximum model steps exceeded')
+    expect(loopRequests).toBeLessThanOrEqual(2)
+    expect(value.members[1]).toMatchObject({ status: 'completed', conclusion: 'fine result' })
   })
 })

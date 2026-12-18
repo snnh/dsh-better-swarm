@@ -6,6 +6,7 @@ describe('swarm configuration', () => {
   it('resolves the documented defaults', () => {
     expect(resolveConfig({})).toEqual({
       enabled: true,
+      defaultEnabled: true,
       provider: 'spawn',
       maxMembers: 16,
       maxConcurrentMembers: 4,
@@ -33,6 +34,8 @@ describe('swarm configuration', () => {
       [{ maxConcurrentMembers: 0 }, 'maxConcurrentMembers'],
       [{ maxPostChars: 0 }, 'maxPostChars'],
       [{ maxConclusionChars: 1.5 }, 'maxConclusionChars'],
+      [{ memberMaxTurns: 0 }, 'memberMaxTurns'],
+      [{ memberMaxTurns: 1001 }, 'memberMaxTurns'],
       [{ defaultWaitTimeoutSeconds: 301, maxWaitTimeoutSeconds: 300 }, 'must not exceed'],
       [{ defaultWaitTimeoutSeconds: 0 }, 'defaultWaitTimeoutSeconds'],
       [{ boardRecentPosts: 0 }, 'boardRecentPosts'],
@@ -77,6 +80,7 @@ describe('swarm configuration', () => {
   it('exposes a loader schema with defaults and range validation', () => {
     expect(ConfigSchema({})).toMatchObject({
       enabled: true,
+      defaultEnabled: true,
       provider: 'spawn',
       maxMembers: 16,
       maxConcurrentMembers: 4,

@@ -4,6 +4,8 @@ import z from '@deepseek-ai/schemastery';
 export interface Config {
     /** Register swarm tools while true; defaults to true. */
     enabled?: boolean;
+    /** Default per-session Swarm mode when a Session has no saved selection; defaults to true. */
+    defaultEnabled?: boolean;
     /** Registered DSH subagent provider used for every member; defaults to `spawn`. */
     provider?: string;
     /** Maximum swarm items in one call; defaults to 16, range 2–64. */
@@ -14,6 +16,8 @@ export interface Config {
     maxPostChars?: number;
     /** Maximum characters kept from one member conclusion; defaults to 64000, range 1–1000000. */
     maxConclusionChars?: number;
+    /** Default maximum model steps per member; omitted means unlimited, range 1–1000. */
+    memberMaxTurns?: number;
     /** Default `swarm_wait` timeout in seconds; defaults to 120, range 1–3600. */
     defaultWaitTimeoutSeconds?: number;
     /** Maximum `swarm_wait` timeout in seconds; defaults to 300, range 1–3600. */
@@ -46,11 +50,13 @@ export interface Config {
 /** Validated swarm settings with defaults resolved. */
 export interface ResolvedConfig {
     readonly enabled: boolean;
+    readonly defaultEnabled: boolean;
     readonly provider: string;
     readonly maxMembers: number;
     readonly maxConcurrentMembers: number;
     readonly maxPostChars: number;
     readonly maxConclusionChars: number;
+    readonly memberMaxTurns?: number;
     readonly defaultWaitTimeoutSeconds: number;
     readonly maxWaitTimeoutSeconds: number;
     readonly boardRecentPosts: number;

@@ -1,0 +1,17 @@
+{
+  "extends": "./tsconfig.json",
+  "compilerOptions": {
+    "lib": [
+      "es2024",
+      "dom",
+      "dom.iterable"
+    ],
+    "jsx": "react-jsx"
+  },
+  "include": [
+    "src/client",
+    "src/swarm-types.ts",
+    "src/projection-types.ts"
+  ],
+  "exclude": []
+}

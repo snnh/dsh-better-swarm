@@ -539,4 +539,34 @@ export declare function renderBoardWait(value: {
 }): ContentBlock[];
 /** Render the final spawn result with conclusions, digest, and synthesis. */
 export declare function renderSpawnSwarm(value: SpawnSwarmResult): ContentBlock[];
+/** Compact persisted result metadata used by the Client Swarm tool card. */
+export declare function swarmPresentationMeta(value: SpawnSwarmResult): {
+    version: 1;
+    swarmId: string;
+    total: number;
+    succeeded: number;
+    failed: number;
+    aborted: number;
+    members: {
+        index: number;
+        name: string;
+        status: "aborted" | "completed" | "failed";
+        role?: string;
+        provider: string;
+        model: string;
+        error?: string;
+        conclusion?: string;
+        conclusionTruncated?: boolean;
+    }[];
+    boardDigest?: string;
+    synthesis?: {
+        status: "completed" | "failed";
+        report?: string;
+        truncated?: boolean;
+        error?: string;
+        role?: string;
+        provider: string;
+        model: string;
+    };
+};
 //# sourceMappingURL=tool-schemas.d.ts.map

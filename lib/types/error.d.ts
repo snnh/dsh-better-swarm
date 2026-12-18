@@ -1,7 +1,7 @@
 /** Typed failures owned by the swarm plugin. @module @snnh/dsh-swarm/error */
 import { HarnessError } from '@deepseek-ai/dsh-error';
 /** Stable machine-routable failure codes for swarm operations. */
-export type SwarmErrorCode = 'SWARM_CONFIG_INVALID' | 'SWARM_PROVIDER_UNAVAILABLE' | 'SWARM_PROVIDER_UNSUPPORTED' | 'SWARM_ROLE_UNAVAILABLE' | 'SWARM_ROUTE_NOT_ALLOWED' | 'SWARM_BOARD_NOT_FOUND' | 'SWARM_BOARD_WRITE_FAILED' | 'SWARM_ALL_FAILED' | 'SWARM_SYNTHESIS_FAILED';
+export type SwarmErrorCode = 'SWARM_CONFIG_INVALID' | 'SWARM_PROVIDER_UNAVAILABLE' | 'SWARM_PROVIDER_UNSUPPORTED' | 'SWARM_DISABLED' | 'SWARM_ROLE_UNAVAILABLE' | 'SWARM_ROUTE_NOT_ALLOWED' | 'SWARM_BOARD_NOT_FOUND' | 'SWARM_BOARD_WRITE_FAILED' | 'SWARM_ALL_FAILED' | 'SWARM_SYNTHESIS_FAILED';
 /** Error raised for expected swarm configuration, routing, storage, or synthesis failures. */
 export declare class SwarmError extends HarnessError {
     readonly code: SwarmErrorCode;

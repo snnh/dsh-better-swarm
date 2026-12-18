@@ -1,6 +1,6 @@
 {
   "meta": {
     "title": "Swarm",
-    "description": "Run parallel subagent swarms over a shared template, coordinate through a durable discussion board, and optionally synthesize their findings."
+    "description": "Run parallel subagent swarms from one template, coordinate on a durable board, and inspect live members, posts, and results in the Session panel."
   }
 }

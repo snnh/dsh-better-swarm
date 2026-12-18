@@ -2,7 +2,8 @@
 import type { ResolvedConfig } from './config.ts';
 import type { BoardReadOptions, BoardWaitOptions, BoardWaitResult } from './board-logic.ts';
 import type { BoardReadResult } from './board-format.ts';
-import type { SwarmBoardDomain, SwarmBoardKind, SwarmBoardRecord, SwarmPostPriority } from './board-types.ts';
+import type { SwarmBoardDomain, SwarmBoardKind, SwarmBoardPost, SwarmBoardRecord, SwarmPostPriority } from './board-types.ts';
+import type { SwarmBoardObserver } from './projection.ts';
 /** New post fields accepted by the board service. */
 export interface BoardPostInput {
     readonly text: string;
@@ -17,17 +18,19 @@ export interface BoardPostReceipt {
     readonly seq: number;
     readonly ts: string;
     readonly truncated: boolean;
+    readonly post: SwarmBoardPost;
 }
 /** Durable board operations with an in-process change notification for waits. */
 export declare class SwarmBoardService {
     private readonly config;
+    private readonly observer?;
     private readonly boards;
     private readonly waiters;
     /**
      * @param domain - open board storage domain.
      * @param config - resolved board limits.
      */
-    constructor(domain: SwarmBoardDomain, config: ResolvedConfig);
+    constructor(domain: SwarmBoardDomain, config: ResolvedConfig, observer?: SwarmBoardObserver | undefined);
     private write;
     private notify;
     /** Persist a new board before any member starts. */

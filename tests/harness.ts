@@ -8,6 +8,7 @@ import type { Agent } from '@deepseek-ai/dsh-agent'
 import AgentLoop from '@deepseek-ai/dsh-agent-loop'
 import { mountAgentLoopTestDependencies } from '@deepseek-ai/dsh-agent-loop-testkit'
 import { brandString } from '@deepseek-ai/dsh-brand'
+import CommandRuntime from '@deepseek-ai/dsh-commands'
 import { LlmAdapter } from '@deepseek-ai/dsh-llm'
 import type { GenerateOptions, LlmResolvedModelInfo, StreamChunk, ToolCallId, ToolSchema } from '@deepseek-ai/dsh-llm'
 import type { SessionId } from '@deepseek-ai/dsh-session'
@@ -113,6 +114,7 @@ export interface SwarmHarness {
   readonly stateDir: string
   readonly pluginFiber: Fiber
   call(name: string, args: unknown, options?: { signal?: AbortSignal; agent?: Agent }): Promise<Awaited<ReturnType<typeof executeToolFixture>>>
+  command(agent: Agent, line: string): Promise<Awaited<ReturnType<Context['commands']['execute']>>>
 }
 
 const callIds = new Map<Context, number>()
@@ -128,6 +130,7 @@ export async function setupSwarm(options: SwarmHarnessOptions = {}): Promise<Swa
   })
   await mountAgentLoopTestDependencies(ctx, { workingDirectory: true })
   await ctx.plugin(AgentLoop, {})
+  await ctx.plugin(CommandRuntime)
   await ctx.plugin(Storage)
   await ctx.plugin(StorageJson, { root: stateDir })
   await ctx.plugin(StorageDomain, { backend: 'json' })
@@ -157,6 +160,7 @@ export async function setupSwarm(options: SwarmHarnessOptions = {}): Promise<Swa
         agent: callOptions.agent ?? parent,
       })
     },
+    command: (agent, line) => ctx.commands.execute(agent, line, [], new AbortController().signal),
   }
 }
 

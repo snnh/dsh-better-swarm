@@ -4,5 +4,12 @@
     "noEmit": true,
     "rootDir": "."
   },
-  "include": ["src", "tests"]
+  "include": [
+    "src",
+    "tests"
+  ],
+  "exclude": [
+    "src/client",
+    "tests/client"
+  ]
 }

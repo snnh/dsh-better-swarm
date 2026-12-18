@@ -8,6 +8,7 @@ export interface SwarmItemSpec {
     readonly provider?: string;
     readonly model?: string;
     readonly reasoning_effort?: string;
+    readonly maxTurns?: number;
 }
 /** Normalized synthesis route request. */
 export interface SynthesisRequest {
@@ -26,6 +27,7 @@ export interface SwarmSpawnRequest {
     readonly model?: string;
     readonly reasoning_effort?: string;
     readonly synthesize?: SynthesisRequest;
+    readonly maxTurns?: number;
 }
 /** Final state of one swarm member as returned to the orchestrator. */
 export interface SwarmMemberOutcome {

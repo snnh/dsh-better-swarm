@@ -22,6 +22,20 @@ const DSH_PACKAGES = {
   '@deepseek-ai/dsh-llm': 'packages/llm/llm',
   '@deepseek-ai/dsh-session': 'packages/core/session',
   '@deepseek-ai/dsh-session-projection': 'packages/session/session-projection',
+  '@deepseek-ai/dsh-session-store': 'packages/core/session-store',
+  '@deepseek-ai/dsh-commands': 'packages/interaction/commands',
+  '@deepseek-ai/dsh-api-remotes': 'packages/api/remotes',
+  '@deepseek-ai/dsh-api-session-controller': 'packages/api/session-controller',
+  '@deepseek-ai/dsh-client-ui-slots': 'packages/client/ui-slots',
+  '@deepseek-ai/dsh-client-ui-primitives': 'packages/client/ui-primitives',
+  '@deepseek-ai/dsh-client-locale': 'packages/client/locale',
+  '@deepseek-ai/dsh-client-store': 'packages/client/store',
+  '@deepseek-ai/dsh-client-ui-tool': 'packages/client/ui-tool',
+  '@deepseek-ai/dsh-client-ui-model-selection': 'packages/client/ui-model-selection',
+  '@deepseek-ai/dsh-client-ui-session-panel': 'packages/client/ui-session-panel',
+  '@deepseek-ai/dsh-client-ui-conversation': 'packages/client/ui-conversation',
+  '@deepseek-ai/dsh-client-ui-chat': 'packages/client/ui-chat',
+  '@deepseek-ai/dsh-client-ui-renderer': 'packages/client/ui-renderer',
   '@deepseek-ai/dsh-storage': 'packages/storage/storage',
   '@deepseek-ai/dsh-storage-domain': 'packages/storage/storage-domain',
   '@deepseek-ai/dsh-storage-json': 'packages/storage/storage-json',
@@ -29,9 +43,16 @@ const DSH_PACKAGES = {
   '@deepseek-ai/dsh-subagent-spawn-in-process': 'packages/subagent/subagent-spawn-in-process',
   '@deepseek-ai/dsh-tool-testkit': 'packages/test-support/tool-testkit',
   '@deepseek-ai/dsh-tools': 'packages/core/tools',
+  '@deepseek-ai/dsh-util-values': 'packages/util/values',
 }
 
-const TOOLCHAIN = ['typescript', 'vitest', '@types/node', 'zod']
+const TOOLCHAIN = ['typescript', 'vitest', '@types/node', 'zod', '@types/react', '@types/react-dom']
+
+const EXTRA_DSH_PACKAGES = {
+  react: 'packages/client/ui-primitives/node_modules/react',
+  'react-dom': 'packages/client/ui-primitives/node_modules/react-dom',
+  rolldown: 'node_modules/.pnpm/rolldown@1.2.7/node_modules/rolldown',
+}
 
 function link(source, target) {
   rmSync(target, { recursive: true, force: true })
@@ -47,6 +68,15 @@ if (!existsSync(join(checkout, 'package.json'))) {
 for (const [name, relative] of Object.entries(DSH_PACKAGES)) {
   const source = join(checkout, relative)
   if (!existsSync(join(source, 'package.json'))) {
+    console.error(`link-dev-deps: ${name} not found at ${source}`)
+    process.exit(1)
+  }
+  link(source, join(root, 'node_modules', ...name.split('/')))
+}
+
+for (const [name, sourcePath] of Object.entries(EXTRA_DSH_PACKAGES)) {
+  const source = join(checkout, sourcePath)
+  if (!existsSync(source)) {
     console.error(`link-dev-deps: ${name} not found at ${source}`)
     process.exit(1)
   }

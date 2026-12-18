@@ -5,6 +5,7 @@ import { digestBoardState, findWaitHits, readBoardState } from './board-logic.ts
 import type { BoardReadOptions, BoardWaitOptions, BoardWaitResult } from './board-logic.ts'
 import type { BoardReadResult } from './board-format.ts'
 import type { SwarmBoardDomain, SwarmBoardKind, SwarmBoardPost, SwarmBoardRecord, SwarmPostPriority } from './board-types.ts'
+import type { SwarmBoardObserver } from './projection.ts'
 
 /** New post fields accepted by the board service. */
 export interface BoardPostInput {
@@ -21,6 +22,7 @@ export interface BoardPostReceipt {
   readonly seq: number
   readonly ts: string
   readonly truncated: boolean
+  readonly post: SwarmBoardPost
 }
 
 function truncateText(text: string, limit: number): string {
@@ -36,7 +38,7 @@ export class SwarmBoardService {
    * @param domain - open board storage domain.
    * @param config - resolved board limits.
    */
-  constructor(domain: SwarmBoardDomain, private readonly config: ResolvedConfig) {
+  constructor(domain: SwarmBoardDomain, private readonly config: ResolvedConfig, private readonly observer?: SwarmBoardObserver) {
     this.boards = domain.table('boards')
   }
 
@@ -76,6 +78,7 @@ export class SwarmBoardService {
   /** Append one validated member post. */
   async appendPost(swarmId: string, from: string, input: BoardPostInput): Promise<BoardPostReceipt> {
     let receipt: BoardPostReceipt | undefined
+    let appended: SwarmBoardPost | undefined
     await this.write(() => this.boards.update(swarmId, (current) => {
       if (!current.members.some(member => member.name === from)) {
         throw new SwarmError('SWARM_BOARD_NOT_FOUND', `swarm member "${from}" is not on board "${swarmId}"`)
@@ -94,13 +97,15 @@ export class SwarmBoardService {
         ...(input.to === undefined ? {} : { to: input.to }),
         ...(input.replyTo === undefined ? {} : { replyTo: input.replyTo }),
       }
-      receipt = { id: post.id, seq, ts, truncated }
+      appended = post
+      receipt = { id: post.id, seq, ts, truncated, post }
       return { ...current, posts: [...current.posts, post] }
     }))
-    if (receipt === undefined) {
+    if (receipt === undefined || appended === undefined) {
       throw new SwarmError('SWARM_BOARD_WRITE_FAILED', `swarm: board "${swarmId}" update produced no receipt`)
     }
     this.notify()
+    this.observer?.postAdded?.(swarmId, appended)
     return receipt
   }
 
@@ -116,11 +121,13 @@ export class SwarmBoardService {
       return changed ? { ...current, members } : current
     }))
     if (changed) this.notify()
+    if (changed) this.observer?.memberStarted?.(swarmId, name, at)
   }
 
   /** Mark a running member terminal. */
   async markMemberEnded(swarmId: string, name: string, status: 'completed' | 'failed' | 'aborted', at: number, reason?: string): Promise<void> {
     let changed = false
+    const storedReason = reason === undefined || reason.length === 0 ? undefined : truncateText(reason, this.config.maxPostChars)
     await this.write(() => this.boards.update(swarmId, (current) => {
       const members = current.members.map((member) => {
         if (member.name !== name) return member
@@ -129,26 +136,35 @@ export class SwarmBoardService {
           ...member,
           status,
           endedAt: at,
-          ...(reason === undefined || reason.length === 0 ? {} : { reason: truncateText(reason, this.config.maxPostChars) }),
+          ...(storedReason === undefined ? {} : { reason: storedReason }),
         }
       })
       return changed ? { ...current, members } : current
     }))
-    if (changed) this.notify()
+    if (changed) {
+      this.notify()
+      this.observer?.memberEnded?.(swarmId, name, status, at, storedReason)
+    }
   }
 
   /** Mark every still-queued member aborted so waiters observe a terminal roster. */
   async abortQueuedMembers(swarmId: string, at: number, reason: string): Promise<void> {
     let changed = false
+    const names: string[] = []
+    const storedReason = truncateText(reason, this.config.maxPostChars)
     await this.write(() => this.boards.update(swarmId, (current) => {
       const members = current.members.map((member) => {
         if (member.status !== 'queued') return member
         changed = true
-        return { ...member, status: 'aborted' as const, endedAt: at, reason: truncateText(reason, this.config.maxPostChars) }
+        names.push(member.name)
+        return { ...member, status: 'aborted' as const, endedAt: at, reason: storedReason }
       })
       return changed ? { ...current, members } : current
     }))
-    if (changed) this.notify()
+    if (changed) {
+      this.notify()
+      this.observer?.queuedAborted?.(swarmId, names, at, storedReason)
+    }
   }
 
   /** Read the current visible board for one viewer or for the orchestrator digest. */

@@ -4,20 +4,24 @@ import type { ResolvedConfig } from './config.ts';
 import type { SwarmBoardService } from './board.ts';
 import type { SwarmMembership } from './membership.ts';
 import type { SpawnSwarmResult, SwarmSpawnRequest } from './spawn-types.ts';
+import type { SwarmRecorder } from './projection.ts';
 /** Orchestrates one `spawn_swarm` call over the managed DSH subagent runtime. */
 export declare class SwarmEngine {
     private readonly ctx;
     private readonly config;
     private readonly board;
     private readonly membership;
+    private readonly recorder;
     private readonly capacityWaiters;
+    private readonly stepGuards;
     /**
      * @param ctx - plugin context with subagents, agents, optional LLM, and model-role services.
      * @param config - resolved plugin configuration.
      * @param board - durable board service.
      * @param membership - per-agent member tool visibility.
+     * @param recorder - Session-log projection recorder for the Client UI.
      */
-    constructor(ctx: Context, config: ResolvedConfig, board: SwarmBoardService, membership: SwarmMembership);
+    constructor(ctx: Context, config: ResolvedConfig, board: SwarmBoardService, membership: SwarmMembership, recorder: SwarmRecorder);
     private waitForCapacity;
     private startWithCapacity;
     private warn;

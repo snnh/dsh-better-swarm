@@ -1,20 +1,8 @@
 /** Durable board records and storage domain declaration. @module @snnh/dsh-swarm/board-types */
 import { z } from 'zod';
 import type { Domain } from '@deepseek-ai/dsh-storage-domain';
-/** Collaboration kinds a member can attach to a board post. */
-export declare const SWARM_BOARD_KINDS: readonly ['finding', 'question', 'request', 'blocker', 'progress', 'decision'];
-/** Collaboration kind of one board post. */
-export type SwarmBoardKind = (typeof SWARM_BOARD_KINDS)[number];
-/** Member lifecycle state persisted with the board roster. */
-export declare const SWARM_MEMBER_STATUSES: readonly ['queued', 'started', 'completed', 'failed', 'aborted'];
-/** Lifecycle state of one swarm member. */
-export type SwarmMemberStatus = (typeof SWARM_MEMBER_STATUSES)[number];
-/** Post priority; high posts are marked in rendered output. */
-export declare const SWARM_POST_PRIORITIES: readonly ['normal', 'high'];
-/** Priority of one board post. */
-export type SwarmPostPriority = (typeof SWARM_POST_PRIORITIES)[number];
-/** Check whether a string names a declared collaboration kind. */
-export declare function isSwarmBoardKind(value: string): value is SwarmBoardKind;
+export { SWARM_BOARD_KINDS, SWARM_MEMBER_STATUSES, SWARM_POST_PRIORITIES, isSwarmBoardKind } from './swarm-types.ts';
+export type { SwarmBoardKind, SwarmMemberStatus, SwarmPostPriority } from './swarm-types.ts';
 declare const memberSchema: z.ZodObject<{
     index: z.ZodNumber;
     name: z.ZodString;
@@ -147,5 +135,4 @@ export declare const swarmBoardDomain: {
 };
 /** Typed handle for the open swarm board domain. */
 export type SwarmBoardDomain = Domain<typeof swarmBoardDomain>;
-export {};
 //# sourceMappingURL=board-types.d.ts.map

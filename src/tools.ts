@@ -9,6 +9,7 @@ import type { SwarmBoardKind, SwarmPostPriority } from './board-types.ts'
 import type { SwarmMembership } from './membership.ts'
 import type { SwarmRuntime } from './runtime.ts'
 import type { SwarmEngine } from './swarm.ts'
+import { SwarmError } from './error.ts'
 import type { SynthesisRequest, SwarmItemSpec, SwarmSpawnRequest } from './spawn-types.ts'
 import {
   BOARD_POST_OUTPUT_SCHEMA,
@@ -17,6 +18,7 @@ import {
   SPAWN_SWARM_OUTPUT_SCHEMA,
   renderBoardPost,
   renderBoardWait,
+  swarmPresentationMeta,
   toMemberView,
 } from './tool-schemas.ts'
 import { formatBoardRead } from './board-format.ts'
@@ -30,6 +32,7 @@ export interface SwarmToolDeps {
   readonly membership: SwarmMembership
   readonly engine: SwarmEngine
   readonly runtime: SwarmRuntime
+  readonly canSpawn: (agent: Agent) => boolean
 }
 
 function trimValue(value: string | undefined): string | undefined {
@@ -46,6 +49,7 @@ interface RawSpawnItem {
   readonly provider?: string
   readonly model?: string
   readonly reasoning_effort?: string
+  readonly max_turns?: number
 }
 
 interface RawSynthesize {
@@ -64,6 +68,7 @@ interface RawSpawnArgs {
   readonly model?: string
   readonly reasoning_effort?: string
   readonly synthesize?: RawSynthesize
+  readonly max_turns?: number
 }
 
 function normalizeItem(raw: string | RawSpawnItem): SwarmItemSpec {
@@ -82,6 +87,7 @@ function normalizeItem(raw: string | RawSpawnItem): SwarmItemSpec {
     ...(provider === undefined ? {} : { provider }),
     ...(model === undefined ? {} : { model }),
     ...(effort === undefined ? {} : { reasoning_effort: effort }),
+    ...(raw.max_turns === undefined ? {} : { maxTurns: raw.max_turns }),
   }
 }
 
@@ -104,6 +110,7 @@ function normalizeSpawnArgs(args: RawSpawnArgs): SwarmSpawnRequest {
   const provider = trimValue(args.provider)
   const model = trimValue(args.model)
   const effort = trimValue(args.reasoning_effort)
+  const maxTurns = args.max_turns
   return {
     promptTemplate: args.prompt_template,
     items: args.items.map(normalizeItem),
@@ -112,6 +119,7 @@ function normalizeSpawnArgs(args: RawSpawnArgs): SwarmSpawnRequest {
     ...(provider === undefined ? {} : { provider }),
     ...(model === undefined ? {} : { model }),
     ...(effort === undefined ? {} : { reasoning_effort: effort }),
+    ...(maxTurns === undefined ? {} : { maxTurns }),
     ...(args.synthesize === undefined ? {} : { synthesize: normalizeSynthesis(args.synthesize) }),
   }
 }
@@ -137,7 +145,7 @@ function validateMemberFilter(board: SwarmBoardService, swarmId: string, field: 
 
 /** Register `spawn_swarm` and the member-only board tools on the plugin context. */
 export function registerSwarmTools(deps: SwarmToolDeps): void {
-  const { ctx, config, board, membership, engine, runtime } = deps
+  const { ctx, config, board, membership, engine, runtime, canSpawn } = deps
   const spawnTool = defineTool({
     name: 'spawn_swarm',
     host: 'independent',
@@ -170,6 +178,7 @@ export function registerSwarmTools(deps: SwarmToolDeps): void {
                 provider: { type: 'string', description: 'Optional explicit provider route for this member; supply with model.' },
                 model: { type: 'string', description: 'Optional explicit model route for this member; supply with provider.' },
                 reasoning_effort: { type: 'string', description: 'Optional reasoning effort for an explicit provider + model route.' },
+                max_turns: { type: 'integer', description: 'Optional maximum model steps for this member; overrides the call-level max_turns.' },
               },
             },
           ],
@@ -195,6 +204,10 @@ export function registerSwarmTools(deps: SwarmToolDeps): void {
         type: 'string',
         description: 'Optional reasoning effort for an explicit provider + model route; requires both fields.',
       },
+      max_turns: {
+        type: 'integer',
+        description: 'Maximum model steps per member before Swarm stops it; omit to use the configured memberMaxTurns or no limit. Item max_turns overrides this value.',
+      },
       synthesize: {
         type: 'object',
         additionalProperties: false,
@@ -210,16 +223,23 @@ export function registerSwarmTools(deps: SwarmToolDeps): void {
     output: {
       schema: SPAWN_SWARM_OUTPUT_SCHEMA,
       render: (_args, value) => renderSpawnSwarm(value),
+      presentationMeta: (_args, value) => swarmPresentationMeta(value),
     },
     isConcurrencySafe: () => true,
     async execute(args, exec) {
       if (exec.agent === undefined) throw new ToolContextUnavailableError('spawn_swarm requires a calling Agent')
       const parent = exec.agent
+      if (membership.contextOf(parent) !== undefined) {
+        throw new ToolContextUnavailableError('spawn_swarm is not available to swarm members')
+      }
+      if (!canSpawn(parent)) {
+        throw new SwarmError('SWARM_DISABLED', 'Swarm tools are disabled for this session; run /swarm on to enable them')
+      }
       const request = normalizeSpawnArgs(args)
       return runtime.track(exec.signal, signal => engine.spawn(request, parent, signal))
     },
   })
-  ctx.tools.register(spawnTool)
+  ctx.effect(() => membership.tools.register(spawnTool), 'swarm.tool.spawn_swarm')
 
   ctx.effect(() => ctx.tools.include(membership.tools), 'swarm.board-tools')
 
@@ -259,13 +279,14 @@ export function registerSwarmTools(deps: SwarmToolDeps): void {
         }
         const kind: SwarmBoardKind = args.kind ?? 'finding'
         const priority: SwarmPostPriority = args.priority ?? 'normal'
-        return board.appendPost(caller.swarmId, caller.member, {
+        const receipt = await board.appendPost(caller.swarmId, caller.member, {
           text,
           kind,
           priority,
           ...(to === undefined ? {} : { to }),
           ...(replyTo === undefined ? {} : { replyTo }),
         })
+        return { id: receipt.id, seq: receipt.seq, ts: receipt.ts, truncated: receipt.truncated }
       })
     },
   })), 'swarm.tool.swarm_board_post')
