@@ -1,6 +1,6 @@
 {
   "name": "@snnh/dsh-better-swarm",
-  "version": "0.3.0",
+  "version": "0.1.0",
   "description": "Parallel subagent swarms with a durable shared board and Web UI for DeepSeek Harness 0.3",
   "license": "MIT",
   "type": "module",
