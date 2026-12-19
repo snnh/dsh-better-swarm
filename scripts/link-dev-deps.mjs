@@ -45,6 +45,14 @@ const DSH_PACKAGES = {
   '@deepseek-ai/dsh-tool-testkit': 'packages/test-support/tool-testkit',
   '@deepseek-ai/dsh-tools': 'packages/core/tools',
   '@deepseek-ai/dsh-util-values': 'packages/util/values',
+  '@deepseek-ai/cosmokit': 'vendor/cosmokit',
+  '@deepseek-ai/cordis-plugin-loader': 'vendor/loader',
+  '@deepseek-ai/dsh-scope': 'packages/core/scope',
+  '@deepseek-ai/dsh-settings': 'packages/settings/settings',
+  '@deepseek-ai/dsh-system-prompt': 'packages/core/system-prompt',
+  '@deepseek-ai/dsh-client-ui-settings': 'packages/client/ui-settings',
+  '@deepseek-ai/dsh-client-ui-plugin-manager': 'packages/client/ui-plugin-manager',
+  '@deepseek-ai/dsh-client-ui-workspace': 'packages/client/ui-workspace',
 }
 
 const TOOLCHAIN = [

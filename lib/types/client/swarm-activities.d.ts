@@ -1,6 +1,6 @@
 /** Pure Client projections for the Session panel Swarm activity. @module @snnh/dsh-better-swarm/client/swarm-activities */
 import type { SessionPanelActivityItem } from '@deepseek-ai/dsh-client-ui-session-panel/client';
-import type { SwarmBoardSnapshot, SwarmProjectionView } from '../swarm-types.ts';
+import type { SwarmAuditEntry, SwarmBoardSnapshot, SwarmProjectionView } from '../swarm-types.ts';
 import type { SwarmKey } from './locales.ts';
 /** Translator bound to the Swarm dictionary. */
 export type SwarmTranslate = (key: SwarmKey, params?: Record<string, string | number>) => string;
@@ -12,6 +12,8 @@ export declare function clipText(text: string, limit: number): string;
 export declare function memberStatusLabel(status: string, t: SwarmTranslate): string;
 /** Localized post kind label. */
 export declare function postKindLabel(kind: string, t: SwarmTranslate): string;
+/** Localized audit event label, with the member when one is recorded. */
+export declare function auditEventLabel(entry: SwarmAuditEntry, t: SwarmTranslate): string;
 /** Derive one board activity status from member states and its ending. */
 export declare function boardActivityStatus(board: SwarmBoardSnapshot): 'running' | 'done' | 'failed' | 'canceled' | 'inactive';
 /** Build one localized summary fragment for a board. */

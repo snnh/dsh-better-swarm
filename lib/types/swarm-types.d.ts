@@ -11,6 +11,33 @@ export type SwarmMemberStatus = (typeof SWARM_MEMBER_STATUSES)[number];
 export declare const SWARM_POST_PRIORITIES: readonly ['normal', 'high'];
 /** Priority of one board post. */
 export type SwarmPostPriority = (typeof SWARM_POST_PRIORITIES)[number];
+/** Audit entry kinds recorded for one board's lifecycle. */
+export declare const SWARM_AUDIT_KINDS: readonly ['roster', 'lifecycle'];
+/** Kind of one board audit entry. */
+export type SwarmAuditKind = (typeof SWARM_AUDIT_KINDS)[number];
+/** Board lifecycle events recorded in the audit trail. */
+export declare const SWARM_AUDIT_EVENTS: readonly ['roster', 'started', 'completed', 'failed', 'aborted'];
+/** Event of one board audit entry. */
+export type SwarmAuditEvent = (typeof SWARM_AUDIT_EVENTS)[number];
+/** Token usage accumulated across calls. */
+export type SwarmTokenUsage = {
+    readonly inputTokens: number;
+    readonly outputTokens: number;
+    readonly totalTokens?: number;
+    readonly cacheReadTokens?: number;
+    readonly cacheWriteTokens?: number;
+    readonly reasoningTokens?: number;
+};
+/** One roster or member lifecycle record in a board's audit trail. */
+export interface SwarmAuditEntry {
+    readonly id: string;
+    readonly seq: number;
+    readonly ts: string;
+    readonly kind: SwarmAuditKind;
+    readonly event: SwarmAuditEvent;
+    readonly member?: string;
+    readonly reason?: string;
+}
 /** Check whether a string names a declared collaboration kind. */
 export declare function isSwarmBoardKind(value: string): value is SwarmBoardKind;
 /** One member as shown in the Client projection. */
@@ -27,6 +54,8 @@ export interface SwarmMemberSnapshot {
     readonly startedAt?: number;
     readonly endedAt?: number;
     readonly reason?: string;
+    readonly turns?: number;
+    readonly toolsUsed?: number;
 }
 /** One board post as shown in the Client projection. */
 export interface SwarmPostSnapshot {
@@ -42,13 +71,15 @@ export interface SwarmPostSnapshot {
 }
 /** Optional synthesis outcome as shown in the Client projection. */
 export interface SwarmSynthesisSnapshot {
-    readonly status: 'completed' | 'failed';
+    readonly status: 'running' | 'completed' | 'failed';
     readonly report?: string;
     readonly truncated?: boolean;
     readonly error?: string;
     readonly role?: string;
     readonly provider: string;
     readonly model: string;
+    readonly turns?: number;
+    readonly usage?: SwarmTokenUsage;
 }
 /** Final swarm ending recorded in the Client projection. */
 export type SwarmOutcome = 'completed' | 'failed' | 'aborted';
@@ -63,6 +94,7 @@ export interface SwarmBoardSnapshot {
     readonly synthesis?: SwarmSynthesisSnapshot;
     readonly endedAt?: number;
     readonly outcome?: SwarmOutcome;
+    readonly audit?: readonly SwarmAuditEntry[];
 }
 /** Client-visible Swarm projection for one Session. */
 export interface SwarmProjectionView {

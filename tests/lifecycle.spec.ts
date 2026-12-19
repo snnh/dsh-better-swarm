@@ -6,12 +6,14 @@ import { memberTaskText, requestText, setupSwarm, textResponse, toolCallResponse
 describe('spawn_swarm lifecycle and visibility', () => {
   it('cancels active members and stops queued members when the caller aborts', async () => {
     let childRequests = 0
+    const started = Promise.withResolvers<void>()
     const harness = await setupSwarm({
       config: { maxConcurrentMembers: 1 },
       handler: async (options) => {
         const own = memberTaskText(options)
         if (!own.includes('TASK-A')) return textResponse('unexpected')
         childRequests += 1
+        started.resolve()
         await new Promise<void>((resolve) => {
           if (options.signal?.aborted === true) { resolve(); return }
           options.signal?.addEventListener('abort', () => resolve(), { once: true })
@@ -24,7 +26,7 @@ describe('spawn_swarm lifecycle and visibility', () => {
       prompt_template: 'Run {{item}}',
       items: ['TASK-A', 'TASK-B', 'TASK-C'],
     }, { signal: controller.signal })
-    await new Promise(resolve => setTimeout(resolve, 40))
+    await started.promise
     controller.abort()
     const result = await pending
     expect(result.isError).toBe(true)

@@ -25,6 +25,8 @@ export interface SwarmCardMetaMember {
     readonly error?: string;
     readonly conclusion?: string;
     readonly conclusionTruncated?: boolean;
+    readonly turns?: number;
+    readonly toolsUsed?: number;
 }
 /** Parsed synthesis result metadata. */
 export interface SwarmCardMetaSynthesis {
@@ -35,6 +37,11 @@ export interface SwarmCardMetaSynthesis {
     readonly role?: string;
     readonly provider: string;
     readonly model: string;
+    readonly turns?: number;
+    readonly usage?: {
+        readonly inputTokens: number;
+        readonly outputTokens: number;
+    };
 }
 /** Parsed spawn_swarm presentation metadata. */
 export interface SwarmCardMeta {

@@ -1,6 +1,6 @@
 {
   "name": "@snnh/dsh-better-swarm",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "description": "Parallel subagent swarms with a durable shared board and Web UI for DeepSeek Harness 0.3",
   "license": "MIT",
   "type": "module",
@@ -55,7 +55,10 @@
         "@deepseek-ai/dsh-client-ui-tool",
         "@deepseek-ai/dsh-client-ui-model-selection",
         "@deepseek-ai/dsh-client-ui-session-panel",
-        "@deepseek-ai/dsh-api-remotes"
+        "@deepseek-ai/dsh-api-remotes",
+        "@deepseek-ai/dsh-client-ui-settings",
+        "@deepseek-ai/dsh-client-ui-plugin-manager",
+        "@deepseek-ai/dsh-client-ui-workspace"
       ]
     }
   },
@@ -87,7 +90,10 @@
     "@deepseek-ai/dsh-tools": ">=0.3.0-rc.1",
     "@deepseek-ai/dsh-session-projection": ">=0.3.0-rc.1",
     "@deepseek-ai/dsh-session-store": ">=0.3.0-rc.1",
-    "@deepseek-ai/dsh-commands": ">=0.3.0-rc.1"
+    "@deepseek-ai/dsh-commands": ">=0.3.0-rc.1",
+    "@deepseek-ai/cordis-plugin-loader": ">=1.2.0",
+    "@deepseek-ai/dsh-settings": ">=0.3.0-rc.1",
+    "@deepseek-ai/dsh-system-prompt": ">=0.3.0-rc.1"
   },
   "devDependencies": {
     "@deepseek-ai/cordis": "4.2.1",
@@ -134,10 +140,26 @@
     "react-dom": "^19.3.1",
     "@types/react": "~19.3.2",
     "@types/react-dom": "~19.3.0",
-    "rolldown": "^1.2.7"
+    "rolldown": "^1.2.7",
+    "@deepseek-ai/cordis-plugin-loader": "1.2.1",
+    "@deepseek-ai/cosmokit": "1.10.1",
+    "@deepseek-ai/dsh-settings": "0.3.0-rc.3",
+    "@deepseek-ai/dsh-system-prompt": "0.3.0-rc.3",
+    "@deepseek-ai/dsh-client-ui-settings": "0.3.0-rc.3",
+    "@deepseek-ai/dsh-client-ui-plugin-manager": "0.3.0-rc.3",
+    "@deepseek-ai/dsh-client-ui-workspace": "0.3.0-rc.3"
   },
   "peerDependenciesMeta": {
     "@deepseek-ai/dsh-commands": {
+      "optional": true
+    },
+    "@deepseek-ai/cordis-plugin-loader": {
+      "optional": true
+    },
+    "@deepseek-ai/dsh-settings": {
+      "optional": true
+    },
+    "@deepseek-ai/dsh-system-prompt": {
       "optional": true
     }
   }

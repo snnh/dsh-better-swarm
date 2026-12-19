@@ -3,9 +3,10 @@ import { z } from 'zod';
 import type { Context } from '@deepseek-ai/cordis';
 import type { Session } from '@deepseek-ai/dsh-session';
 import type { ProjectionDefinition } from '@deepseek-ai/dsh-session-projection';
-import type { SwarmOutcome, SwarmProjectionView } from './swarm-types.ts';
+import type { SwarmAuditEntry, SwarmOutcome, SwarmProjectionView, SwarmSynthesisSnapshot } from './swarm-types.ts';
 import type { SwarmBoardPost, SwarmMemberRecord } from './board-types.ts';
 import type { SwarmSynthesisOutcome } from './spawn-types.ts';
+import type { SwarmSynthesisRecord } from './projection-types.ts';
 /** zod schema for the Client-visible Swarm projection. */
 export declare const swarmProjectionViewSchema: z.ZodType<SwarmProjectionView>;
 /** Projection state stored for one Session. */
@@ -27,8 +28,13 @@ export declare function createSwarmProjection(defaultEnabled: boolean): Omit<Pro
 export interface SwarmBoardObserver {
     postAdded?(swarmId: string, post: SwarmBoardPost): void;
     memberStarted?(swarmId: string, name: string, at: number): void;
-    memberEnded?(swarmId: string, name: string, status: 'completed' | 'failed' | 'aborted', at: number, reason?: string): void;
+    memberEnded?(swarmId: string, name: string, status: 'completed' | 'failed' | 'aborted', at: number, reason?: string, progress?: {
+        readonly turns?: number;
+        readonly toolsUsed?: number;
+    }): void;
     queuedAborted?(swarmId: string, names: readonly string[], at: number, reason: string): void;
+    memberProgress?(swarmId: string, name: string, turns: number, toolsUsed: number, at: number): void;
+    auditAdded?(swarmId: string, entry: SwarmAuditEntry): void;
 }
 /** Writes best-effort plugin records that feed the Client Swarm projection. */
 export declare class SwarmRecorder implements SwarmBoardObserver {
@@ -49,9 +55,18 @@ export declare class SwarmRecorder implements SwarmBoardObserver {
     /** Mirror a member start transition. */
     memberStarted(swarmId: string, name: string, at: number): void;
     /** Mirror a member terminal transition. */
-    memberEnded(swarmId: string, name: string, status: 'completed' | 'failed' | 'aborted', at: number, reason?: string): void;
+    memberEnded(swarmId: string, name: string, status: 'completed' | 'failed' | 'aborted', at: number, reason?: string, progress?: {
+        readonly turns?: number;
+        readonly toolsUsed?: number;
+    }): void;
     /** Mirror queued members that never started. */
     queuedAborted(swarmId: string, names: readonly string[], at: number, reason: string): void;
+    /** Mirror one member progress update. */
+    memberProgress(swarmId: string, name: string, turns: number, toolsUsed: number, at: number): void;
+    /** Mirror one board audit entry (roster or lifecycle) into the projection. */
+    auditAdded(_swarmId: string, _entry: SwarmAuditEntry): void;
+    /** Write a synthesis phase update (running before the final ending). */
+    recordSynthesis(swarmId: string, status: SwarmSynthesisSnapshot['status'], provider: string, model: string, at: number, extra?: Omit<SwarmSynthesisRecord, 'swarmId' | 'status' | 'provider' | 'model' | 'at'>): void;
     /** Write the final ending, digest, and synthesis, then release the Session binding. */
     recordEnd(swarmId: string, endedAt: number, outcome: SwarmOutcome, digest?: string, synthesis?: SwarmSynthesisOutcome): void;
 }

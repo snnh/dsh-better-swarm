@@ -14,6 +14,7 @@ export declare class SwarmEngine {
     private readonly recorder;
     private readonly capacityWaiters;
     private readonly stepGuards;
+    private readonly memberProgress;
     private admission;
     /**
      * @param ctx - plugin context with subagents, agents, optional LLM, and model-role services.
@@ -23,6 +24,7 @@ export declare class SwarmEngine {
      * @param recorder - Session-log projection recorder for the Client UI.
      */
     constructor(ctx: Context, config: ResolvedConfig, board: SwarmBoardService, membership: SwarmMembership, recorder: SwarmRecorder);
+    private scheduleProgress;
     private waitForCapacity;
     private withAdmission;
     private startWithCapacity;

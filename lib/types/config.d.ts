@@ -1,4 +1,5 @@
 /** Deployment configuration for the swarm plugin. @module @snnh/dsh-better-swarm/config */
+import type { Volatile } from '@deepseek-ai/cordis';
 import z from '@deepseek-ai/schemastery';
 /** Deployment-facing swarm settings as accepted from `cordis.yml`. */
 export interface Config {
@@ -8,15 +9,15 @@ export interface Config {
     defaultEnabled?: boolean;
     /** Registered DSH subagent provider used for every member; defaults to `spawn`. */
     provider?: string;
-    /** Maximum swarm items in one call; defaults to 16, range 2–64. */
+    /** Maximum swarm items in one call; defaults to 16, range 2–64. Editable live. */
     maxMembers?: number;
-    /** Maximum swarm members running at once in one call; defaults to 4, range 1–64. */
+    /** Maximum swarm members running at once in one call; defaults to 4, range 1–64. Editable live. */
     maxConcurrentMembers?: number;
     /** Maximum characters kept from one board post; defaults to 500, range 1–4000. */
     maxPostChars?: number;
     /** Maximum characters kept from one member conclusion; defaults to 64000, range 1–1000000. */
     maxConclusionChars?: number;
-    /** Default maximum model steps per member; omitted means unlimited, range 1–1000. */
+    /** Default maximum model steps per member; omitted means unlimited, range 1–1000. Editable live. */
     memberMaxTurns?: number;
     /** Default `swarm_wait` timeout in seconds; defaults to 120, range 1–3600. */
     defaultWaitTimeoutSeconds?: number;
@@ -56,8 +57,23 @@ export interface Config {
     maxOutputChars?: number;
     /** Maximum characters kept from the synthesis report; defaults to 32000, range 1–1000000. */
     maxSynthesisChars?: number;
-    /** Whether `spawn_swarm` may request the optional no-tool synthesis round; defaults to true. */
+    /** Whether `spawn_swarm` may request the optional no-tool synthesis round; defaults to true. Editable live. */
     synthesisEnabled?: boolean;
+    /** Whether the root agent receives the Swarm system-prompt section while Swarm mode is on; defaults to true. Editable live. */
+    systemPromptEnabled?: boolean;
+}
+/** Loader-facing configuration with live references for settings editable without remounting the plugin. */
+export interface PluginConfig extends Omit<Config, 'maxMembers' | 'maxConcurrentMembers' | 'memberMaxTurns' | 'synthesisEnabled' | 'systemPromptEnabled'> {
+    /** Maximum swarm items in one call; defaults to 16, range 2–64. */
+    readonly maxMembers: Volatile<number>;
+    /** Maximum swarm members running at once in one call; defaults to 4, range 1–64. */
+    readonly maxConcurrentMembers: Volatile<number>;
+    /** Default maximum model steps per member; omitted means unlimited, range 1–1000. */
+    readonly memberMaxTurns: Volatile<number | undefined>;
+    /** Whether `spawn_swarm` may request the optional synthesis round. */
+    readonly synthesisEnabled: Volatile<boolean>;
+    /** Whether the root agent receives the Swarm system-prompt section while Swarm mode is on. */
+    readonly systemPromptEnabled: Volatile<boolean>;
 }
 /** Validated swarm settings with defaults resolved. */
 export interface ResolvedConfig {
@@ -89,14 +105,22 @@ export interface ResolvedConfig {
     readonly maxOutputChars: number;
     readonly maxSynthesisChars: number;
     readonly synthesisEnabled: boolean;
+    readonly systemPromptEnabled: boolean;
 }
-/** Loader-facing configuration schema with defaults and bounds. */
-export declare const Config: z<Config>;
+/** Loader-facing configuration schema with defaults, bounds, and live-editable fields. */
+export declare const Config: z<Partial<Config>, PluginConfig>;
 /**
- * Validate one direct configuration and resolve defaults.
- * @param config - configuration supplied by the loader or a direct test.
+ * Validate one configuration and resolve defaults, reading live references when present.
+ * @param config - configuration supplied by the loader (with live references) or a direct test (plain values).
  * @returns validated settings with every tunable value resolved.
  * @throws {@link SwarmError} with `SWARM_CONFIG_INVALID` for an out-of-range or empty value.
  */
-export declare function resolveConfig(config?: Config): ResolvedConfig;
+export declare function resolveConfig(config?: Config | PluginConfig): ResolvedConfig;
+/**
+ * Re-read live configuration references into an existing resolved settings object.
+ * @param target - the resolved object shared by the running plugin services.
+ * @param config - loader configuration whose live references changed.
+ * @throws {@link SwarmError} when the candidate values fail validation; the target is left unchanged then.
+ */
+export declare function updateResolvedConfig(target: ResolvedConfig, config: Config | PluginConfig): void;
 //# sourceMappingURL=config.d.ts.map

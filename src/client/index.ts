@@ -8,6 +8,9 @@ import type {} from '@deepseek-ai/dsh-client-ui-model-selection/client'
 import type {} from '@deepseek-ai/dsh-client-ui-tool/client'
 import type {} from '@deepseek-ai/dsh-client-ui-session-panel/client'
 import type {} from '@deepseek-ai/dsh-client-ui-conversation/client'
+import type {} from '@deepseek-ai/dsh-client-ui-settings/client'
+import type {} from '@deepseek-ai/dsh-client-ui-plugin-manager/client'
+import type {} from '@deepseek-ai/dsh-client-ui-workspace/client'
 import type {} from '@deepseek-ai/dsh-api-remotes/client'
 import type { SessionId } from '@deepseek-ai/dsh-session/types'
 import { en, zh, NS } from './locales.ts'
@@ -16,7 +19,12 @@ import { SwarmBoardToolRow } from './SwarmBoardToolRow.tsx'
 import { SwarmModePane, SwarmModeToggle } from './SwarmModeToggle.tsx'
 import type { SwarmModePaneInjected } from './SwarmModeToggle.tsx'
 import { SwarmActivityContent, SwarmActivityIcon } from './SwarmPanel.tsx'
+import type { SwarmActivityInjected } from './SwarmPanel.tsx'
 import { SwarmToolCard } from './SwarmToolCard.tsx'
+import { SwarmView } from './SwarmView.tsx'
+import type { SwarmViewInjected } from './SwarmView.tsx'
+import { SwarmConfigPage } from './SwarmConfigPage.tsx'
+import { ROW_CONFIG_KEY, SWARM_CONFIG_NS, SwarmConfigPageController } from './swarm-config.ts'
 import { swarmActivities } from './swarm-activities.ts'
 import type {} from '../projection-types.ts'
 
@@ -107,6 +115,49 @@ export function apply(ctx: ClientContext): void {
       name: 'conversation.session.panel.activity.item.content',
       key: 'swarm',
       locale: NS,
+      inject: (): SwarmActivityInjected => ({
+        openTranscript: (childId) => {
+          const workspace = scope.get('uiWorkspace')
+          if (workspace === undefined) return
+          const id = childId as SessionId
+          workspace.openSession(scope.sessions.subagentAddress(id) ?? id)
+        },
+      }),
     }, SwarmActivityContent))
+  })
+
+  // Live configuration page for the Swarm row on the Plugins page.
+  ctx.inject(['configForms', 'slots'], (scope) => {
+    scope.effect(() => scope.configForms.whileServed([SWARM_CONFIG_NS], () => {
+      const controller = new SwarmConfigPageController(scope.configForms.get(SWARM_CONFIG_NS))
+      const face = controller.inject()
+      const unregister = scope.slots.inject('plugins.row.config', () => scope.slots.register({
+        name: 'plugins.row.config',
+        key: ROW_CONFIG_KEY,
+        locale: NS,
+        inject: () => face,
+      }, SwarmConfigPage))
+      return () => {
+        unregister()
+        controller.dispose()
+      }
+    }), 'swarm: config page')
+  })
+
+  // Main Conversation tab listing every Swarm board of this Session.
+  ctx.inject(['sessions', 'uiWorkspace', 'slots'], (scope) => {
+    scope.slots.inject('conversation.view', () => scope.slots.register({
+      name: 'conversation.view',
+      id: 'swarm',
+      order: 20,
+      locale: NS,
+      label: () => t('view.swarm'),
+      inject: (): SwarmViewInjected => ({
+        openTranscript: (childId) => {
+          const id = childId as SessionId
+          scope.uiWorkspace.openSession(scope.sessions.subagentAddress(id) ?? id)
+        },
+      }),
+    }, SwarmView))
   })
 }

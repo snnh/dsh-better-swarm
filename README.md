@@ -4,7 +4,7 @@ description: "Parallel subagent swarms with a durable shared discussion board, W
 
 # @snnh/dsh-better-swarm
 
-A Host and Web Client plugin for DeepSeek Harness 0.3 that runs a batch of subagents from one prompt template, lets them coordinate through a durable shared discussion board, waits for teammate input without extra LLM turns, and optionally merges their conclusions with one no-tool synthesis call. The tool set follows the A4 Swarm workflow from Open Web Code and adapts it to DSH subagents, Agent Tools scoping, storage domains, and role/model routing. The browser half adds a Session panel Swarm section, a model-menu Swarm switch, `/swarm` command receipts, and dedicated chat tool cards.
+A Host and Web Client plugin for DeepSeek Harness 0.3 that runs a batch of subagents from one prompt template, lets them coordinate through a durable shared discussion board, waits for teammate input without extra LLM turns, and optionally merges their conclusions with one no-tool synthesis call. The tool set follows the A4 Swarm workflow from Open Web Code and adapts it to DSH subagents, Agent Tools scoping, storage domains, and role/model routing. The browser half adds a Session panel Swarm section, a Swarm Conversation tab, a Plugins configuration page for live concurrency and behavior settings, a model-menu Swarm switch, `/swarm` command receipts, and dedicated chat tool cards.
 
 ## Install
 
@@ -41,7 +41,7 @@ Every tool is registered in an `AgentToolRegistry` and exposed only to the Agent
 
 Members run concurrently up to `maxConcurrentMembers`. The plugin also retries a start rejected with `ACTIVATION_LIMIT_REACHED` as the host subagent tree releases capacity, so a batch larger than the global subagent limit queues instead of failing; cancelling a queued member marks it `aborted` without recording a start. Only final member conclusions, the broadcast board digest, and an optional synthesis report return to the orchestrator; each conclusion is capped by `maxConclusionChars` and marked when truncated, and the rendered result, conclusions, synthesis report, digest, and error text are bounded by `maxOutputChars` and `maxSynthesisChars`. A failed or aborted member is isolated; when no member completes (all failed or aborted), the tool fails with `SWARM_ALL_FAILED` and skips synthesis.
 
-Each member receives a durable initial task containing the swarm id, position, roster (roles, models, task excerpts), board workflow, and its filled prompt. No new system-prompt section is added; the member prompt and board tool results are ordinary logged child-session content.
+Each member receives a durable initial task containing the swarm id, position, roster (roles, models, task excerpts), board workflow, and its filled prompt. While Swarm mode is on for a root Session and `systemPromptEnabled` is true, the root agent's system prompt carries a short `swarm:policy` section noting that `spawn_swarm` is available, the current member and concurrency limits, and when to delegate instead of working serially; member prompts and board tool results remain ordinary logged child-session content.
 
 ### Member turn limit
 
@@ -61,10 +61,12 @@ Each member receives a durable initial task containing the swarm id, position, r
 Each swarm gets one durable board record in the `swarm_board` storage domain (`boards` table, schema-validated by zod). The roster records each member name, preset, role, provider/model, task excerpt, and lifecycle state. Posts have an id, 1-based sequence offset, timestamp, author, kind, optional recipient, priority, and optional `replyTo`.
 
 - **Visibility:** broadcasts are visible to all members; a private post (`to=<member>`) is visible only to its sender and recipient. You always see your own posts and broadcasts.
+- **Lifecycle audit:** the board also keeps an append-only `audit` trail: one `roster` entry when the board is created, then `started`, `completed`, `failed`, or `aborted` entries for each member. Member reads, waits, and the orchestrator digest ignore audit entries.
 - **Mentions:** `@<member>` matches an exact roster name not embedded in a longer identifier, so `@reader-2` does not mention `reader`.
 - **Priority section:** when more than `boardAggregateThreshold` visible posts match a read, older broadcasts are aggregated by member and kind while older private posts and @mentions to the viewer stay verbatim in the priority section (up to `boardPriorityPosts`; further old private/@mention entries are aggregated with a `[priority]` prefix instead of disappearing). The complete rendered read, including the roster header, priority section, entries, and aggregated section, fits within `boardMaxBytes`; recent entries are also capped by `boardRecentPosts`, and the aggregated section by `boardAggregateBytes`.
 - **Digest privacy:** the board digest returned with `spawn_swarm` includes broadcasts only; private posts never enter the orchestrator digest. Decisions and blockers are pinned and the last broadcasts are included; the whole digest fits within `boardDigestBytes`.
-- **Reply visibility:** `replyTo` may reference only a post visible to the caller (a broadcast, a post addressed to the caller, or the caller's own post); hidden and missing ids return the same argument error.
+- **Reply visibility:** `replyTo` may reference only a post visible to the caller (a broadcast, a post addressed to the caller, or the caller's own post); hidden and missing ids return the same argument error. Replying to a private post without an explicit `to` keeps the reply private to the same pair.
+- **Direct delivery:** pass `direct: true` with `to=<member>` to also deliver the post text to that running member's inbox as a steer message; delivery failures are reported in the post receipt without failing the post.
 - **Durability:** writes use the storage-domain write chain and fail loudly rather than silently dropping posts. `SWARM_BOARD_WRITE_FAILED` reports write failures, `SWARM_BOARD_NOT_FOUND` a missing board, `SWARM_BOARD_UNAVAILABLE` a closed or unavailable domain/storage, and `SWARM_BOARD_QUARANTINED` a storage domain isolated after an unknown backend state (the original cause is preserved). The board survives plugin reload and storage reopen.
 
 ### Waiting
@@ -73,15 +75,17 @@ Each swarm gets one durable board record in the `swarm_board` storage domain (`b
 
 ### Synthesis
 
-Pass `synthesize: {}` (or route fields) to run one extra no-tool LLM call after all members finish. The call receives the task template, member conclusions, and the broadcast board digest, and is asked to produce Key findings / Disagreements / Risks / Decisions / Todos attributed to members and models. Its route uses the synthesize role/provider/model fields (following the same policy) or the parent route when omitted. The report is capped by `maxSynthesisChars` and marked when truncated. Synthesis failure returns the raw conclusions plus a visible failed synthesis note; it does not fail the swarm. Cancellation still aborts the tool.
+Pass `synthesize: {}` (or route fields) to run no-tool LLM synthesis after all members finish. The call receives the task template, member conclusions, and the broadcast board digest, and is asked to produce Key findings / Disagreements / Risks / Decisions / Todos attributed to members and models. Its route uses the synthesize role/provider/model fields (following the same policy) or the parent route when omitted. When a reply stops at the output limit, `synthesize.max_turns` (1–1000, default 1) continues it, appending the continuation prompt until the reply completes or the call limit is reached; token usage and the number of calls are returned with the synthesis outcome and shown in the Web UI. The report is capped by `maxSynthesisChars` and marked when truncated. Synthesis failure returns the raw conclusions plus a visible failed synthesis note; it does not fail the swarm. Cancellation still aborts the tool.
 
 ## Web UI
 
 The browser half registers through the package `./client` export when the web app bundle is composed.
 
 - **Session mode switch** in the root Session model menu (alongside the other session options). Like the Agent Teams option, the menu row shows the saved or default Swarm state from the `swarm` Session projection and opens a settings pane with a labelled switch and description that toggles through the Host `/swarm on|off` command, reporting failures in the menu. Child Sessions hide the row and pane.
-- **Session panel Swarm section** (after Shared tasks, before Background jobs, also shown on the collapsed island). Each Swarm board appears as an activity row with live member and post counts; expanding a row shows the roster with statuses and task excerpts, the latest board posts with kind/priority/private tags, the synthesis report or failure, and a collapsible board digest. A corrupt projection shows a failure row instead of breaking the panel.
-- **Chat tool cards.** `spawn_swarm` renders a compact row with member success/failure/aborted counts (preparing, running, stopped, error, and empty states fall back to localized summaries), and an expandable body with the synthesis report, member conclusions, prompts, and digest; `swarm_board_post`, `swarm_board_read`, and `swarm_wait` render compact rows with their recorded arguments, localized outcome summaries, and output. All component styles ship as compiled CSS Modules through the client module `meta` stylesheet channel. A failed or interrupted call stays inspectable through the standard inspect action.
+- **Session panel Swarm section** (after Shared tasks, before Background jobs, also shown on the collapsed island). Each Swarm board appears as an activity row with live member and post counts; expanding a row shows the roster with statuses, task excerpts, live model-step and tool-call counts, the latest board posts with kind/priority/private tags, the synthesis report or failure (including running state, call count, and token usage), a copy-report action, a transcript link per member, the lifecycle audit, and a collapsible board digest. A corrupt projection shows a failure row instead of breaking the panel.
+- **Swarm Conversation tab:** a dedicated main-view tab lists every board of the current Session with members, live progress, posts, synthesis usage, copied reports, transcript links, and the audit trail.
+- **Plugins configuration page:** the Swarm row on the Plugins page exposes live settings for concurrent members (`maxConcurrentMembers`, 1–64), maximum members (`maxMembers`, 2–64), default member turns (`memberMaxTurns`, 1–1000 or unset), synthesis, and the system prompt section. Saving writes the volatile configuration; the running plugin updates limits, tool descriptions, and system-prompt guidance immediately without reloading.
+- **Chat tool cards.** `spawn_swarm` renders a compact row with member success/failure/aborted counts (preparing, running, stopped, error, and empty states fall back to localized summaries), and an expandable body with the synthesis report, call count and token usage, copy-report action, member conclusions with step/tool progress, prompts, and digest; `swarm_board_post`, `swarm_board_read`, and `swarm_wait` render compact rows with their recorded arguments, localized outcome summaries, and output. All component styles ship as compiled CSS Modules through the client module `meta` stylesheet channel. A failed or interrupted call stays inspectable through the standard inspect action.
 - **`/swarm` command receipts.** Command runs are logged as `command/run` + `command/done` (with `recordInput: false` because the mode record owns the payload); `/swarm` accepts `on`, `off`, or `status`.
 
 Session mode is stored as `plugin:swarm/mode` on the root Session log. Only the root Session Agent is offered `spawn_swarm` while the mode is on; ordinary subagents and existing Sessions follow `defaultEnabled` for the root. The `/swarm` command is optional: it is registered when the deployment composes `@deepseek-ai/dsh-commands`. Without that service the projection still records mode changes written by other plugins or commands, but the model-menu pane reports that `/swarm` is unavailable.
@@ -95,11 +99,11 @@ Defaults come from the plugin Config schema; direct `apply()` validates the same
 | `enabled` | `true` | Mount the Host plugin and register its tools, projection, and `/swarm` command while true. |
 | `defaultEnabled` | `true` | Per-Session Swarm mode used when a Session has no saved `plugin:swarm/mode` record. |
 | `provider` | `spawn` | Registered local continuable subagent provider used for members. |
-| `maxMembers` | `16` | Maximum items in one `spawn_swarm` call (2–64). |
-| `maxConcurrentMembers` | `4` | Maximum members launched at once per call (1–64); overflow waits for capacity. |
+| `maxMembers` | `16` | Maximum items in one `spawn_swarm` call (2–64). Editable live. |
+| `maxConcurrentMembers` | `4` | Maximum members launched at once per call (1–64); overflow waits for capacity. Editable live. |
 | `maxPostChars` | `500` | Maximum characters kept from a board post (1–4000). |
 | `maxConclusionChars` | `64000` | Maximum characters kept from one member conclusion (1–1000000). |
-| `memberMaxTurns` | unset | Default maximum model steps per member (1–1000); unset leaves no limit. |
+| `memberMaxTurns` | unset | Default maximum model steps per member (1–1000); unset leaves no limit. Editable live. |
 | `defaultWaitTimeoutSeconds` | `120` | Default `swarm_wait` timeout in seconds (1–3600). |
 | `maxWaitTimeoutSeconds` | `300` | Cap for `swarm_wait` timeouts in seconds (1–3600); must be at least the default. |
 | `boardRecentPosts` | `50` | Recent visible entries kept before older ones are aggregated (1–500). |
@@ -120,6 +124,7 @@ Defaults come from the plugin Config schema; direct `apply()` validates the same
 | `maxOutputChars` | `16000` | Character budget for the rendered `spawn_swarm` result, conclusions, digest, and presentation metadata (256–1000000). |
 | `maxSynthesisChars` | `32000` | Maximum characters kept from the synthesis report (1–1000000). |
 | `synthesisEnabled` | `true` | Allow `spawn_swarm` to request the optional synthesis round. |
+| `systemPromptEnabled` | `true` | Add the Swarm guidance section to the root agent system prompt while Swarm mode is on. Editable live. |
 
 ## Known limitations
 

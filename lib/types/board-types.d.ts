@@ -1,8 +1,8 @@
 /** Durable board records and storage domain declaration. @module @snnh/dsh-better-swarm/board-types */
 import { z } from 'zod';
 import type { Domain } from '@deepseek-ai/dsh-storage-domain';
-export { SWARM_BOARD_KINDS, SWARM_MEMBER_STATUSES, SWARM_POST_PRIORITIES, isSwarmBoardKind } from './swarm-types.ts';
-export type { SwarmBoardKind, SwarmMemberStatus, SwarmPostPriority } from './swarm-types.ts';
+export { SWARM_AUDIT_EVENTS, SWARM_AUDIT_KINDS, SWARM_BOARD_KINDS, SWARM_MEMBER_STATUSES, SWARM_POST_PRIORITIES, isSwarmBoardKind } from './swarm-types.ts';
+export type { SwarmAuditEntry, SwarmAuditEvent, SwarmAuditKind, SwarmBoardKind, SwarmMemberStatus, SwarmPostPriority } from './swarm-types.ts';
 declare const memberSchema: z.ZodObject<{
     index: z.ZodNumber;
     name: z.ZodString;
@@ -22,6 +22,8 @@ declare const memberSchema: z.ZodObject<{
     startedAt: z.ZodExactOptional<z.ZodNumber>;
     endedAt: z.ZodExactOptional<z.ZodNumber>;
     reason: z.ZodExactOptional<z.ZodString>;
+    turns: z.ZodExactOptional<z.ZodNumber>;
+    toolsUsed: z.ZodExactOptional<z.ZodNumber>;
 }, z.core.$strict>;
 /** One roster entry and its durable lifecycle state. */
 export type SwarmMemberRecord = z.infer<typeof memberSchema>;
@@ -71,6 +73,8 @@ declare const boardSchema: z.ZodObject<{
         startedAt: z.ZodExactOptional<z.ZodNumber>;
         endedAt: z.ZodExactOptional<z.ZodNumber>;
         reason: z.ZodExactOptional<z.ZodString>;
+        turns: z.ZodExactOptional<z.ZodNumber>;
+        toolsUsed: z.ZodExactOptional<z.ZodNumber>;
     }, z.core.$strict>>;
     posts: z.ZodArray<z.ZodObject<{
         id: z.ZodString;
@@ -93,6 +97,24 @@ declare const boardSchema: z.ZodObject<{
         }>;
         replyTo: z.ZodExactOptional<z.ZodString>;
     }, z.core.$strict>>;
+    audit: z.ZodExactOptional<z.ZodArray<z.ZodObject<{
+        id: z.ZodString;
+        seq: z.ZodNumber;
+        ts: z.ZodString;
+        kind: z.ZodEnum<{
+            lifecycle: "lifecycle";
+            roster: "roster";
+        }>;
+        event: z.ZodEnum<{
+            aborted: "aborted";
+            completed: "completed";
+            failed: "failed";
+            roster: "roster";
+            started: "started";
+        }>;
+        member: z.ZodExactOptional<z.ZodString>;
+        reason: z.ZodExactOptional<z.ZodString>;
+    }, z.core.$strict>>>;
 }, z.core.$strict>;
 /** Full durable state of one swarm board. */
 export type SwarmBoardRecord = z.infer<typeof boardSchema>;
@@ -100,6 +122,7 @@ export type SwarmBoardRecord = z.infer<typeof boardSchema>;
 export declare const swarmBoardDomain: {
     name: string;
     version: number;
+    compatibleVersions: number[];
     tables: {
         boards: import("@deepseek-ai/dsh-storage-domain").DomainTableSpec<string, {
             id: string;
@@ -118,6 +141,8 @@ export declare const swarmBoardDomain: {
                 startedAt?: number;
                 endedAt?: number;
                 reason?: string;
+                turns?: number;
+                toolsUsed?: number;
             }[];
             posts: {
                 id: string;
@@ -129,6 +154,15 @@ export declare const swarmBoardDomain: {
                 to?: string;
                 priority: "high" | "normal";
                 replyTo?: string;
+            }[];
+            audit?: {
+                id: string;
+                seq: number;
+                ts: string;
+                kind: "lifecycle" | "roster";
+                event: "aborted" | "completed" | "failed" | "roster" | "started";
+                member?: string;
+                reason?: string;
             }[];
         }>;
     };

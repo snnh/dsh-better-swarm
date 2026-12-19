@@ -86,3 +86,86 @@ export function IconAgentsOutlineRegular(props: { size?: number }) {
 export function IconChevronRightOutlineRegular(props: { className?: string | undefined; size?: number }) {
   return <svg data-icon="chevron-right" className={props.className} width={props.size ?? 14} height={props.size ?? 14} aria-hidden="true" />
 }
+
+export function useClipboardCopy(text: string) {
+  void text
+  return { copied: false, onCopy: () => undefined }
+}
+
+export function SettingsForm(props: {
+  labels: { unavailable: string; readOnly: string; saveFailed: string; save: string; saving: string }
+  state: { available: boolean; writable: boolean; dirty: boolean; invalid: boolean; saving: boolean; failed: boolean }
+  onSave: () => void
+  onDiscard: () => void
+  children?: ReactNode
+}) {
+  if (!props.state.available) return <p role="status">{props.labels.unavailable}</p>
+  return (
+    <div data-settings-form="">
+      {!props.state.writable ? <p role="status">{props.labels.readOnly}</p> : null}
+      {props.children}
+      {props.state.failed ? <p role="status">{props.labels.saveFailed}</p> : null}
+      <button type="button" disabled={!props.state.dirty || props.state.invalid || props.state.saving} onClick={props.onSave}>
+        {props.state.saving ? props.labels.saving : props.labels.save}
+      </button>
+    </div>
+  )
+}
+
+export class SettingsFormModel<T> {
+  private readonly specs: Map<string, { field: string; format: (value: unknown) => string; parse: (text: string) => unknown }>
+  private readonly staged = new Map<string, { text: string; clear: boolean }>()
+  private readonly listeners = new Set<() => void>()
+  constructor(private readonly scope: { getSnapshot: () => { status: string; value: T | undefined; writable: boolean; revision: number | undefined }; subscribe: (listener: () => void) => () => void; mutate: (ops: unknown[], revision?: number) => Promise<boolean> }, specs: Array<{ field: string; format: (value: unknown) => string; parse: (text: string) => unknown }>) {
+    this.specs = new Map(specs.map(spec => [spec.field, spec]))
+  }
+  bind<S>(project: () => S) {
+    let current = project()
+    const listeners = new Set<() => void>()
+    const publish = (): void => {
+      current = project()
+      for (const listener of [...listeners]) listener()
+    }
+    this.listeners.add(publish)
+    return {
+      getSnapshot: () => current,
+      subscribe: (listener: () => void) => { listeners.add(listener); return () => { listeners.delete(listener) } },
+      set: (next: S) => { current = next; for (const listener of [...listeners]) listener() },
+    } as never
+  }
+  shell() {
+    const snapshot = this.scope.getSnapshot()
+    return { available: snapshot.status === 'ready', writable: snapshot.writable, dirty: this.staged.size > 0, invalid: false, saving: false, failed: false }
+  }
+  field(field: string) {
+    const staged = this.staged.get(field)
+    if (staged !== undefined) return { text: staged.text, overridden: true, invalid: false }
+    const spec = this.specs.get(field)
+    const value = (this.scope.getSnapshot().value as Record<string, unknown> | undefined)?.[field]
+    return { text: spec === undefined ? '' : spec.format(value), overridden: false, invalid: false }
+  }
+  actions() {
+    return {
+      edit: (field: string, text: string) => { this.staged.set(field, { text, clear: false }); for (const listener of this.listeners) listener() },
+      resetField: (field: string) => { this.staged.set(field, { text: '', clear: true }); for (const listener of this.listeners) listener() },
+      save: () => { void this.save() },
+      discard: () => { this.staged.clear(); for (const listener of this.listeners) listener() },
+    }
+  }
+  async save(): Promise<void> {
+    const ops: unknown[] = []
+    for (const [field, staged] of this.staged) {
+      if (staged.clear) ops.push({ op: 'unset', path: [field] })
+      else {
+        const spec = this.specs.get(field)
+        const write = spec?.parse(staged.text) as { kind: string; value?: unknown } | undefined
+        if (write?.kind === 'set') ops.push({ op: 'set', path: [field], value: write.value })
+      }
+    }
+    if (ops.length === 0) return
+    const landed = await this.scope.mutate(ops, this.scope.getSnapshot().revision)
+    if (landed) this.staged.clear()
+    for (const listener of this.listeners) listener()
+  }
+  dispose(): void { this.listeners.clear() }
+}

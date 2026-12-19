@@ -66,6 +66,7 @@ function argsText(toolName: string, block: StartedToolCallViewProps['block'], t:
     const parts = [kind === undefined ? '' : postKindLabel(kind, t), clipText(text, 240)]
     if (to !== undefined && to.length > 0) parts.push(t('activity.privateTo', { name: to }))
     if (priority === 'high') parts.push(t('activity.priorityHigh'))
+    if (block.args.value('direct') === true) parts.push(t('board.post.direct'))
     return parts.filter(part => part.length > 0).join(' · ')
   }
   if (toolName === 'swarm_wait') {

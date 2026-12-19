@@ -1,9 +1,12 @@
 /** Swarm plugin entry: durable board, session projection, orchestration, and model-facing tools. @module @snnh/dsh-better-swarm */
 import type { Context } from '@deepseek-ai/cordis'
 import type { Agent } from '@deepseek-ai/dsh-agent'
+import type {} from '@deepseek-ai/cordis-plugin-loader'
+import type {} from '@deepseek-ai/dsh-settings'
+import type {} from '@deepseek-ai/dsh-system-prompt'
 import { pluginRecordOf } from '@deepseek-ai/dsh-session-store'
-import { resolveConfig } from './config.ts'
-import type { Config as SwarmConfig } from './config.ts'
+import { resolveConfig, updateResolvedConfig } from './config.ts'
+import type { Config as SwarmConfig, PluginConfig } from './config.ts'
 import { swarmBoardDomain } from './board-types.ts'
 import type { SwarmBoardDomain } from './board-types.ts'
 import { SwarmBoardService } from './board.ts'
@@ -13,6 +16,7 @@ import { createSwarmProjection, SwarmRecorder } from './projection.ts'
 import { SwarmModeController } from './session-mode.ts'
 import { SwarmEngine } from './swarm.ts'
 import { registerSwarmTools } from './tools.ts'
+import { swarmSystemPrompt } from './prompt.ts'
 
 /** Cordis plugin name. */
 export const name = 'swarm'
@@ -29,9 +33,20 @@ export type { SwarmErrorCode } from './error.ts'
  * @param config - loader configuration; defaults resolve through `resolveConfig`.
  * @returns resolution after the board domain is open, the projection is registered, and every tool is registered.
  */
-export async function apply(ctx: Context, config: SwarmConfig = {}): Promise<void> {
+export async function apply(ctx: Context, config: SwarmConfig | PluginConfig = {}): Promise<void> {
   const settings = resolveConfig(config)
   if (!settings.enabled) return
+  const refreshConfig = (): void => {
+    try {
+      updateResolvedConfig(settings, config)
+    } catch (error) {
+      ctx.logger.warn(`swarm: ignoring invalid live configuration update: ${error instanceof Error ? error.message : String(error)}`)
+    }
+  }
+  // Live settings edits reach the running plugin through the loader's volatile refs.
+  ctx.on('loader/volatile-update', refreshConfig)
+  refreshConfig()
+  ctx.inject(['settings'], scope => scope.effect(() => scope.settings.configure({ auto: false }, ctx.fiber), 'swarm.settings-hidden'))
   const runtime = new SwarmRuntime()
   let domain: SwarmBoardDomain | undefined
   ctx.effect(() => async () => {
@@ -54,6 +69,16 @@ export async function apply(ctx: Context, config: SwarmConfig = {}): Promise<voi
   mode = new SwarmModeController(ctx, projection, settings.defaultEnabled, () => { membership.syncAll() })
   const engine = new SwarmEngine(ctx, settings, board, membership, recorder)
   registerSwarmTools({ ctx, config: settings, board, membership, engine, runtime, canSpawn })
+  const sectionOrder = ctx.get('systemPrompt')?.getSectionOrder('TEAM_POLICY') ?? 600
+  ctx.inject(['systemPrompt'], scope => scope.effect(() => scope.systemPrompt.section({
+    name: 'swarm:policy',
+    retirement: 'Swarm mode is no longer available. Its instructions no longer apply.',
+    order: sectionOrder,
+    text: ({ agent }) => {
+      if (!settings.systemPromptEnabled || agent === undefined) return ''
+      return canSpawn(agent) ? swarmSystemPrompt(settings) : ''
+    },
+  }), 'swarm.system-prompt'))
   ctx.on('session/event', (_session, event) => {
     if (pluginRecordOf(event)?.type === 'plugin:swarm/mode') membership.syncAll()
   }, { global: true })

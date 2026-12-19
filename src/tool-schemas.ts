@@ -47,6 +47,8 @@ export const BOARD_POST_OUTPUT_SCHEMA = {
     seq: { type: 'integer', required: true },
     ts: { type: 'string', required: true },
     truncated: { type: 'boolean', required: true },
+    delivered: { type: 'boolean' },
+    deliveryError: { type: 'string' },
   },
 } as const
 
@@ -89,6 +91,8 @@ export const SWARM_MEMBER_OUTCOME_SCHEMA = {
     error: { type: 'string' },
     conclusion: { type: 'string' },
     conclusionTruncated: { type: 'boolean' },
+    turns: { type: 'integer' },
+    toolsUsed: { type: 'integer' },
   },
 } as const
 
@@ -103,6 +107,19 @@ export const SWARM_SYNTHESIS_OUTCOME_SCHEMA = {
     role: { type: 'string' },
     provider: { type: 'string', required: true },
     model: { type: 'string', required: true },
+    turns: { type: 'integer' },
+    usage: {
+      type: 'object',
+      additionalProperties: false,
+      properties: {
+        inputTokens: { type: 'integer', required: true },
+        outputTokens: { type: 'integer', required: true },
+        totalTokens: { type: 'integer' },
+        cacheReadTokens: { type: 'integer' },
+        cacheWriteTokens: { type: 'integer' },
+        reasoningTokens: { type: 'integer' },
+      },
+    },
   },
 } as const
 
@@ -137,9 +154,10 @@ export function toMemberView(member: SwarmMemberRecord) {
 }
 
 /** Render one post confirmation for the member. */
-export function renderBoardPost(value: { id: string; seq: number; truncated: boolean }, maxPostChars: number): ContentBlock[] {
+export function renderBoardPost(value: { id: string; seq: number; truncated: boolean; delivered?: boolean; deliveryError?: string }, maxPostChars: number): ContentBlock[] {
   const suffix = value.truncated ? `; text truncated to ${maxPostChars} characters` : ''
-  return [{ type: 'text', text: `posted ${value.id} (offset=${value.seq})${suffix}` }]
+  const direct = value.delivered === true ? '; delivered directly' : value.deliveryError === undefined ? '' : `; direct delivery failed: ${value.deliveryError}`
+  return [{ type: 'text', text: `posted ${value.id} (offset=${value.seq})${suffix}${direct}` }]
 }
 
 /** Render a hit/timeout/terminal wait outcome. */
@@ -304,6 +322,8 @@ export function swarmPresentationMeta(value: SpawnSwarmResult, maxOutputChars: n
       ...(member.error === undefined ? {} : { error: clip(member.error, maxOutputChars) }),
       ...(member.conclusion === undefined ? {} : { conclusion: clip(member.conclusion, maxOutputChars) }),
       ...(member.conclusionTruncated === undefined ? {} : { conclusionTruncated: member.conclusionTruncated }),
+      ...(member.turns === undefined ? {} : { turns: member.turns }),
+      ...(member.toolsUsed === undefined ? {} : { toolsUsed: member.toolsUsed }),
     })),
     ...(value.boardDigest === undefined ? {} : { boardDigest: clip(value.boardDigest, maxOutputChars) }),
     ...(value.synthesis === undefined ? {} : {
@@ -315,6 +335,8 @@ export function swarmPresentationMeta(value: SpawnSwarmResult, maxOutputChars: n
         ...(value.synthesis.role === undefined ? {} : { role: value.synthesis.role }),
         provider: value.synthesis.provider,
         model: value.synthesis.model,
+        ...(value.synthesis.turns === undefined ? {} : { turns: value.synthesis.turns }),
+        ...(value.synthesis.usage === undefined ? {} : { usage: value.synthesis.usage }),
       },
     }),
   }

@@ -81,10 +81,20 @@ interface StepGuard {
   exceeded: boolean
 }
 
+interface MemberProgress {
+  readonly childId: SessionId
+  readonly swarmId: string
+  readonly member: string
+  turns: number
+  toolsUsed: number
+  scheduled: boolean
+}
+
 /** Orchestrates one `spawn_swarm` call over the managed DSH subagent runtime. */
 export class SwarmEngine {
   private readonly capacityWaiters = new Set<() => void>()
   private readonly stepGuards = new Map<SessionId, StepGuard>()
+  private readonly memberProgress = new Map<SessionId, MemberProgress>()
   private admission: Promise<void> = Promise.resolve()
 
   /**
@@ -105,18 +115,47 @@ export class SwarmEngine {
       for (const waiter of [...this.capacityWaiters]) waiter()
     })
     ctx.on('session/event', (session, event) => {
-      if (event.type !== 'step/start') return
-      const guard = this.stepGuards.get(session.id)
-      if (guard === undefined) return
-      guard.steps += 1
-      if (guard.steps <= guard.limit) return
-      guard.exceeded = true
-      if (guard.activation !== undefined) {
-        void guard.activation.dispose().catch((error: unknown) => {
-          this.warn(`swarm: could not stop member session "${session.id}" after max turns`, error)
-        })
+      if (event.type === 'step/start') {
+        const guard = this.stepGuards.get(session.id)
+        if (guard !== undefined) {
+          guard.steps += 1
+          if (guard.steps > guard.limit) {
+            guard.exceeded = true
+            if (guard.activation !== undefined) {
+              void guard.activation.dispose().catch((error: unknown) => {
+                this.warn(`swarm: could not stop member session "${session.id}" after max turns`, error)
+              })
+            }
+          }
+        }
+        const progress = this.memberProgress.get(session.id)
+        if (progress !== undefined) {
+          progress.turns += 1
+          this.scheduleProgress(progress)
+        }
+        return
+      }
+      if (event.type === 'tool/call') {
+        const progress = this.memberProgress.get(session.id)
+        if (progress !== undefined) {
+          progress.toolsUsed += 1
+          this.scheduleProgress(progress)
+        }
       }
     }, { global: true })
+  }
+
+  private scheduleProgress(progress: MemberProgress): void {
+    if (progress.scheduled) return
+    progress.scheduled = true
+    queueMicrotask(() => {
+      progress.scheduled = false
+      if (this.memberProgress.get(progress.childId) !== progress) return
+      const at = Date.now()
+      void this.board.updateMemberProgress(progress.swarmId, progress.member, { turns: progress.turns, toolsUsed: progress.toolsUsed }, at).catch((error: unknown) => {
+        this.warn(`swarm: could not record progress for member "${progress.member}"`, error)
+      })
+    })
   }
 
   private waitForCapacity(parent: Agent, signal: AbortSignal): Promise<void> {
@@ -227,9 +266,9 @@ export class SwarmEngine {
     }
   }
 
-  private async markEnded(swarmId: string, member: string, status: 'completed' | 'failed' | 'aborted', reason?: string): Promise<void> {
+  private async markEnded(swarmId: string, member: string, status: 'completed' | 'failed' | 'aborted', reason?: string, progress?: { readonly turns: number; readonly toolsUsed: number }): Promise<void> {
     try {
-      await this.board.markMemberEnded(swarmId, member, status, Date.now(), reason)
+      await this.board.markMemberEnded(swarmId, member, status, Date.now(), reason, progress)
     } catch (error) {
       this.warn(`swarm: could not mark member "${member}" ${status}`, error)
     }
@@ -247,6 +286,12 @@ export class SwarmEngine {
     this.membership.register(childId, { swarmId, member: member.name, index: index + 1, total: roster.length })
     const guard: StepGuard | undefined = maxTurns === undefined ? undefined : { limit: maxTurns, steps: 0, exceeded: false }
     if (guard !== undefined) this.stepGuards.set(childId, guard)
+    const progress: MemberProgress = { childId, swarmId, member: member.name, turns: 0, toolsUsed: 0, scheduled: false }
+    this.memberProgress.set(childId, progress)
+    const markEnded = async (status: 'completed' | 'failed' | 'aborted', reason?: string): Promise<void> => {
+      await this.markEnded(swarmId, member.name, status, reason, { turns: progress.turns, toolsUsed: progress.toolsUsed })
+    }
+    const outcomeProgress = (): { turns: number; toolsUsed: number } => ({ turns: progress.turns, toolsUsed: progress.toolsUsed })
     let activation: SubagentActivation | undefined
     try {
       signal.throwIfAborted()
@@ -287,70 +332,74 @@ export class SwarmEngine {
         signal.removeEventListener('abort', cancelOnAbort)
         if (guard?.exceeded === true && !signal.aborted) {
           const detail = `maximum model steps exceeded (${guard.steps}/${guard.limit})`
-          await this.markEnded(swarmId, member.name, 'failed', detail)
-          return { ...base, status: 'failed', childId, stopReason: 'max_turns', error: detail }
+          await markEnded('failed', detail)
+          return { ...base, status: 'failed', childId, stopReason: 'max_turns', error: detail, ...outcomeProgress() }
         }
         if (signal.aborted) {
-          await this.markEnded(swarmId, member.name, 'aborted', errorText(error))
-          return { ...base, status: 'aborted', childId, stopReason: 'aborted', error: errorText(error) }
+          await markEnded('aborted', errorText(error))
+          return { ...base, status: 'aborted', childId, stopReason: 'aborted', error: errorText(error), ...outcomeProgress() }
         }
-        await this.markEnded(swarmId, member.name, 'failed', errorText(error))
-        return { ...base, status: 'failed', childId, error: errorText(error) }
+        await markEnded('failed', errorText(error))
+        return { ...base, status: 'failed', childId, error: errorText(error), ...outcomeProgress() }
       }
       signal.removeEventListener('abort', cancelOnAbort)
       if (guard?.exceeded === true) {
         const detail = `maximum model steps exceeded (${guard.steps}/${guard.limit})`
-        await this.markEnded(swarmId, member.name, 'failed', detail)
-        return { ...base, status: 'failed', childId, stopReason: 'max_turns', error: detail }
+        await markEnded('failed', detail)
+        return { ...base, status: 'failed', childId, stopReason: 'max_turns', error: detail, ...outcomeProgress() }
       }
       if (result.stopReason === 'completed') {
         const text = extractTextContent(result.output, { trim: true })
         if (text.length === 0) {
-          await this.markEnded(swarmId, member.name, 'completed')
-          return { ...base, status: 'completed', childId }
+          await markEnded('completed')
+          return { ...base, status: 'completed', childId, ...outcomeProgress() }
         }
         const bounded = boundConclusion(text, this.config.maxConclusionChars)
-        await this.markEnded(swarmId, member.name, 'completed')
+        await markEnded('completed')
         return {
           ...base,
           status: 'completed',
           childId,
           conclusion: bounded.text,
           ...(bounded.truncated ? { conclusionTruncated: true } : {}),
+          ...outcomeProgress(),
         }
       }
       const status = result.stopReason === 'aborted' ? 'aborted' : 'failed'
       const detail = result.diagnostic ?? `subagent ended with stop reason "${result.stopReason}"`
-      await this.markEnded(swarmId, member.name, status, detail)
-      return { ...base, status, childId, stopReason: result.stopReason, error: detail }
+      await markEnded(status, detail)
+      return { ...base, status, childId, stopReason: result.stopReason, error: detail, ...outcomeProgress() }
     } catch (error) {
       if (guard?.exceeded === true && !signal.aborted) {
         const detail = `maximum model steps exceeded (${guard.steps}/${guard.limit})`
-        await this.markEnded(swarmId, member.name, 'failed', detail)
+        await markEnded('failed', detail)
         return {
           ...base,
           status: 'failed',
           ...(activation === undefined ? {} : { childId: activation.childId }),
           stopReason: 'max_turns',
           error: detail,
+          ...outcomeProgress(),
         }
       }
       if (signal.aborted) {
-        await this.markEnded(swarmId, member.name, 'aborted', errorText(error))
+        await markEnded('aborted', errorText(error))
         return {
           ...base,
           status: 'aborted',
           ...(activation === undefined ? {} : { childId: activation.childId }),
           stopReason: 'aborted',
           error: errorText(error),
+          ...outcomeProgress(),
         }
       }
-      await this.markEnded(swarmId, member.name, 'failed', errorText(error))
+      await markEnded('failed', errorText(error))
       return {
         ...base,
         status: 'failed',
         ...(activation === undefined ? {} : { childId: activation.childId }),
         error: errorText(error),
+        ...outcomeProgress(),
       }
     } finally {
       if (activation !== undefined) {
@@ -362,10 +411,12 @@ export class SwarmEngine {
       }
       this.membership.unregister(childId)
       this.stepGuards.delete(childId)
+      this.memberProgress.delete(childId)
     }
   }
 
   private async synthesize(
+    swarmId: string,
     request: SwarmSpawnRequest,
     route: ResolvedRoute,
     outcomes: readonly SwarmMemberOutcome[],
@@ -380,10 +431,21 @@ export class SwarmEngine {
     }
     try {
       const { system, userText } = buildSynthesisRequest(request.promptTemplate, outcomes, roster, boardDigest)
-      const reply = await runSynthesis(this.ctx, route, system, userText, signal, this.config.maxSynthesisChars)
-      return { ...base, status: 'completed', report: reply.report, ...(reply.truncated ? { truncated: true } : {}) }
+      this.recorder.recordSynthesis(swarmId, 'running', route.provider, route.model, Date.now(), route.role === undefined ? {} : { role: route.role })
+      const reply = await runSynthesis(this.ctx, route, system, userText, signal, this.config.maxSynthesisChars, request.synthesize?.maxTurns ?? 1)
+      return {
+        ...base,
+        status: 'completed',
+        report: reply.report,
+        ...(reply.truncated ? { truncated: true } : {}),
+        turns: reply.turns,
+        usage: reply.usage,
+      }
     } catch (error) {
-      if (signal.aborted) signal.throwIfAborted()
+      if (signal.aborted) {
+        this.recorder.recordSynthesis(swarmId, 'failed', route.provider, route.model, Date.now(), { error: errorText(error), ...(route.role === undefined ? {} : { role: route.role }) })
+        signal.throwIfAborted()
+      }
       return { ...base, status: 'failed', error: errorText(error) }
     }
   }
@@ -568,7 +630,7 @@ export class SwarmEngine {
       const boardDigest = this.board.digest(swarmId)
       let synthesis: SwarmSynthesisOutcome | undefined
       if (request.synthesize !== undefined && synthesisRoute !== undefined) {
-        synthesis = await this.synthesize(request, synthesisRoute, outcomes, members, boardDigest, signal)
+        synthesis = await this.synthesize(swarmId, request, synthesisRoute, outcomes, members, boardDigest, signal)
         if (signal.aborted) signal.throwIfAborted()
       }
       const bounded = boundSpawnResult({

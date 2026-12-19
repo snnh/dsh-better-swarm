@@ -28,6 +28,8 @@ export interface SwarmCardMetaMember {
   readonly error?: string
   readonly conclusion?: string
   readonly conclusionTruncated?: boolean
+  readonly turns?: number
+  readonly toolsUsed?: number
 }
 
 /** Parsed synthesis result metadata. */
@@ -39,6 +41,8 @@ export interface SwarmCardMetaSynthesis {
   readonly role?: string
   readonly provider: string
   readonly model: string
+  readonly turns?: number
+  readonly usage?: { readonly inputTokens: number; readonly outputTokens: number }
 }
 
 /** Parsed spawn_swarm presentation metadata. */
@@ -110,6 +114,8 @@ function parseMember(value: unknown): SwarmCardMetaMember | undefined {
   const error = optionalString(record, 'error')
   const conclusion = optionalString(record, 'conclusion')
   const conclusionTruncated = record.conclusionTruncated === true
+  const turns = typeof record.turns === 'number' ? record.turns : undefined
+  const toolsUsed = typeof record.toolsUsed === 'number' ? record.toolsUsed : undefined
   return {
     index: record.index,
     name: record.name,
@@ -120,6 +126,8 @@ function parseMember(value: unknown): SwarmCardMetaMember | undefined {
     ...(error === undefined ? {} : { error }),
     ...(conclusion === undefined ? {} : { conclusion }),
     ...(conclusionTruncated ? { conclusionTruncated: true } : {}),
+    ...(turns === undefined ? {} : { turns }),
+    ...(toolsUsed === undefined ? {} : { toolsUsed }),
   }
 }
 
@@ -131,6 +139,11 @@ function parseSynthesis(value: unknown): SwarmCardMetaSynthesis | undefined {
   const report = optionalString(record, 'report')
   const error = optionalString(record, 'error')
   const role = optionalString(record, 'role')
+  const turns = typeof record.turns === 'number' ? record.turns : undefined
+  const rawUsage = recordOf(record.usage)
+  const usage = rawUsage !== undefined && typeof rawUsage.inputTokens === 'number' && typeof rawUsage.outputTokens === 'number'
+    ? { inputTokens: rawUsage.inputTokens, outputTokens: rawUsage.outputTokens }
+    : undefined
   return {
     status: record.status,
     ...(report === undefined ? {} : { report }),
@@ -139,6 +152,8 @@ function parseSynthesis(value: unknown): SwarmCardMetaSynthesis | undefined {
     ...(role === undefined ? {} : { role }),
     provider: record.provider,
     model: record.model,
+    ...(turns === undefined ? {} : { turns }),
+    ...(usage === undefined ? {} : { usage }),
   }
 }
 

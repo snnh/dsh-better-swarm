@@ -74,6 +74,16 @@ export function boundConclusion(text: string, limit: number): { text: string; tr
   return { text: `${text.slice(0, Math.max(0, limit - 1))}…`, truncated: true }
 }
 
+/** System-prompt policy for a root Session whose Swarm mode is enabled. */
+export function swarmSystemPrompt(config: ResolvedConfig): string {
+  return [
+    'Swarm mode is enabled for this session.',
+    `You can delegate parallel sibling subtasks with spawn_swarm (up to ${config.maxMembers} members; ${config.maxConcurrentMembers} run concurrently and the rest queue) to reach a conclusion faster than doing every part serially.`,
+    'Use a swarm when several independent subtasks can share findings, cross-check each other, or divide a broad search; use a single subagent for one tightly scoped task, and do the work directly when it is simple or needs no parallelism.',
+    'Members share a durable discussion board and return final conclusions plus an optional no-tool synthesis report; pass synthesize to merge their results into one structured report.',
+  ].join(' ')
+}
+
 /** Build the compact roster excerpt for one task. */
 export function taskExcerpt(task: string, config: ResolvedConfig): string {
   return truncateText(task.trim().replace(/\s+/g, ' '), config.taskExcerptChars)

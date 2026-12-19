@@ -8,6 +8,8 @@ import { SwarmBoardToolRow } from '../../src/client/SwarmBoardToolRow.tsx'
 import { SwarmModePane, SwarmModeToggle } from '../../src/client/SwarmModeToggle.tsx'
 import { SwarmActivityContent, SwarmActivityIcon } from '../../src/client/SwarmPanel.tsx'
 import { SwarmToolCard } from '../../src/client/SwarmToolCard.tsx'
+import { SwarmView } from '../../src/client/SwarmView.tsx'
+import { SwarmConfigPage } from '../../src/client/SwarmConfigPage.tsx'
 import type { SwarmProjectionView } from '../../src/swarm-types.ts'
 
 interface SlotEntry {
@@ -122,7 +124,29 @@ async function bench() {
   ctx.provide('remote.commands', { execute: vi.fn() } as never)
   const list = createSnapshotStore<{ projectionsBySession: Record<string, { values: { swarm?: SwarmProjectionView } }> }>({ projectionsBySession: {} })
 
-  ctx.provide('sessions', { list } as never)
+  const openSession = vi.fn()
+  ctx.provide('sessions', { list, subagentAddress: () => undefined } as never)
+  ctx.provide('uiWorkspace', { openSession } as never)
+  const configListeners = new Set<() => void>()
+  const configScope = {
+    getSnapshot: () => ({ status: 'ready' as const, value: { maxConcurrentMembers: 4 }, base: undefined, user: undefined, revision: 1, writable: true }),
+    subscribe: (listener: () => void) => { configListeners.add(listener); return () => { configListeners.delete(listener) } },
+    mutate: vi.fn(async () => true),
+  }
+  const configForm = {
+    getSnapshot: configScope.getSnapshot,
+    subscribe: configScope.subscribe,
+    mutate: configScope.mutate,
+    set: vi.fn(async () => true),
+    unset: vi.fn(async () => true),
+  }
+  ctx.provide('configForms', {
+    get: () => configForm,
+    whileServed: (_namespaces: readonly string[], register: () => () => void) => {
+      const off = register()
+      return () => { off() }
+    },
+  } as never)
   const removal = vi.fn()
   const register = vi.fn((options: unknown) => { void options; return removal })
   ctx.provide('sessionPanelActivities', { register } as never)
@@ -132,8 +156,10 @@ async function bench() {
     expect(slots.entries.some(entry => entry.options.name === 'conversation.input.model.pane')).toBe(true)
     expect(slots.entries.some(entry => entry.options.name === 'conversation.input.model.options')).toBe(true)
     expect(register).toHaveBeenCalled()
+    expect(slots.entries.some(entry => entry.options.name === 'conversation.view')).toBe(true)
+    expect(slots.entries.some(entry => entry.options.name === 'plugins.row.config')).toBe(true)
   })
-  return { ctx, fiber, slots: slots, locale, list, register, removal }
+  return { ctx, fiber, slots: slots, locale, list, register, removal, openSession, configScope }
 }
 
 describe('Swarm Client plugin registration', () => {
@@ -163,6 +189,17 @@ describe('Swarm Client plugin registration', () => {
     const contentEntry = b.slots.entries.find(entry => entry.options.name === 'conversation.session.panel.activity.item.content')
     expect(contentEntry?.options).toMatchObject({ key: 'swarm', locale: 'swarm' })
     expect(contentEntry?.component).toBe(SwarmActivityContent)
+
+    const viewEntry = b.slots.entries.find(entry => entry.options.name === 'conversation.view')
+    expect(viewEntry?.options).toMatchObject({ id: 'swarm', order: 20, locale: 'swarm' })
+    expect(viewEntry?.component).toBe(SwarmView)
+    const viewFace = viewEntry?.options.inject?.('session-1') as { openTranscript: (childId: string) => void }
+    viewFace.openTranscript('child-1')
+    expect(b.openSession).toHaveBeenCalledWith('child-1')
+
+    const configEntry = b.slots.entries.find(entry => entry.options.name === 'plugins.row.config')
+    expect(configEntry?.options).toMatchObject({ key: '@snnh/dsh-better-swarm#swarm', locale: 'swarm' })
+    expect(configEntry?.component).toBe(SwarmConfigPage)
 
     expect(b.register).toHaveBeenCalledTimes(1)
     const activity = b.register.mock.calls[0]?.[0] as {

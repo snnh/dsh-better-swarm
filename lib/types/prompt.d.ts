@@ -21,6 +21,8 @@ export declare function boundConclusion(text: string, limit: number): {
     text: string;
     truncated: boolean;
 };
+/** System-prompt policy for a root Session whose Swarm mode is enabled. */
+export declare function swarmSystemPrompt(config: ResolvedConfig): string;
 /** Build the compact roster excerpt for one task. */
 export declare function taskExcerpt(task: string, config: ResolvedConfig): string;
 /** Format one member task/route label for activation `label`. */

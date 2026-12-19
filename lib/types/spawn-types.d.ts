@@ -1,4 +1,5 @@
 /** Shared result and request types for swarm spawning. @module @snnh/dsh-better-swarm/spawn-types */
+import type { SwarmTokenUsage } from './swarm-types.ts';
 /** Normalized one swarm item after call-level defaults are merged. */
 export interface SwarmItemSpec {
     readonly task: string;
@@ -16,6 +17,7 @@ export interface SynthesisRequest {
     readonly provider?: string;
     readonly model?: string;
     readonly reasoning_effort?: string;
+    readonly maxTurns?: number;
 }
 /** Normalized `spawn_swarm` arguments. */
 export interface SwarmSpawnRequest {
@@ -42,6 +44,8 @@ export interface SwarmMemberOutcome {
     readonly error?: string;
     readonly conclusion?: string;
     readonly conclusionTruncated?: boolean;
+    readonly turns?: number;
+    readonly toolsUsed?: number;
 }
 /** Optional synthesis outcome. Failure is reported here instead of failing the swarm. */
 export interface SwarmSynthesisOutcome {
@@ -52,6 +56,8 @@ export interface SwarmSynthesisOutcome {
     readonly role?: string;
     readonly provider: string;
     readonly model: string;
+    readonly turns?: number;
+    readonly usage?: SwarmTokenUsage;
 }
 /** Canonical `spawn_swarm` result returned as the tool value. */
 export interface SpawnSwarmResult {

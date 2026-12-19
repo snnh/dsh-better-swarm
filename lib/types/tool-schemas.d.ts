@@ -104,6 +104,12 @@ export declare const BOARD_POST_OUTPUT_SCHEMA: {
             readonly type: 'boolean';
             readonly required: true;
         };
+        readonly delivered: {
+            readonly type: 'boolean';
+        };
+        readonly deliveryError: {
+            readonly type: 'string';
+        };
     };
 };
 export declare const BOARD_READ_OUTPUT_SCHEMA: {
@@ -370,6 +376,12 @@ export declare const SWARM_MEMBER_OUTCOME_SCHEMA: {
         readonly conclusionTruncated: {
             readonly type: 'boolean';
         };
+        readonly turns: {
+            readonly type: 'integer';
+        };
+        readonly toolsUsed: {
+            readonly type: 'integer';
+        };
     };
 };
 export declare const SWARM_SYNTHESIS_OUTCOME_SCHEMA: {
@@ -400,6 +412,35 @@ export declare const SWARM_SYNTHESIS_OUTCOME_SCHEMA: {
         readonly model: {
             readonly type: 'string';
             readonly required: true;
+        };
+        readonly turns: {
+            readonly type: 'integer';
+        };
+        readonly usage: {
+            readonly type: 'object';
+            readonly additionalProperties: false;
+            readonly properties: {
+                readonly inputTokens: {
+                    readonly type: 'integer';
+                    readonly required: true;
+                };
+                readonly outputTokens: {
+                    readonly type: 'integer';
+                    readonly required: true;
+                };
+                readonly totalTokens: {
+                    readonly type: 'integer';
+                };
+                readonly cacheReadTokens: {
+                    readonly type: 'integer';
+                };
+                readonly cacheWriteTokens: {
+                    readonly type: 'integer';
+                };
+                readonly reasoningTokens: {
+                    readonly type: 'integer';
+                };
+            };
         };
     };
 };
@@ -473,6 +514,12 @@ export declare const SPAWN_SWARM_OUTPUT_SCHEMA: {
                     readonly conclusionTruncated: {
                         readonly type: 'boolean';
                     };
+                    readonly turns: {
+                        readonly type: 'integer';
+                    };
+                    readonly toolsUsed: {
+                        readonly type: 'integer';
+                    };
                 };
             };
         };
@@ -508,6 +555,35 @@ export declare const SPAWN_SWARM_OUTPUT_SCHEMA: {
                     readonly type: 'string';
                     readonly required: true;
                 };
+                readonly turns: {
+                    readonly type: 'integer';
+                };
+                readonly usage: {
+                    readonly type: 'object';
+                    readonly additionalProperties: false;
+                    readonly properties: {
+                        readonly inputTokens: {
+                            readonly type: 'integer';
+                            readonly required: true;
+                        };
+                        readonly outputTokens: {
+                            readonly type: 'integer';
+                            readonly required: true;
+                        };
+                        readonly totalTokens: {
+                            readonly type: 'integer';
+                        };
+                        readonly cacheReadTokens: {
+                            readonly type: 'integer';
+                        };
+                        readonly cacheWriteTokens: {
+                            readonly type: 'integer';
+                        };
+                        readonly reasoningTokens: {
+                            readonly type: 'integer';
+                        };
+                    };
+                };
             };
         };
     };
@@ -529,6 +605,8 @@ export declare function renderBoardPost(value: {
     id: string;
     seq: number;
     truncated: boolean;
+    delivered?: boolean;
+    deliveryError?: string;
 }, maxPostChars: number): ContentBlock[];
 /** Render a hit/timeout/terminal wait outcome. */
 export declare function renderBoardWait(value: {
@@ -564,6 +642,8 @@ export declare function swarmPresentationMeta(value: SpawnSwarmResult, maxOutput
         error?: string;
         conclusion?: string;
         conclusionTruncated?: boolean;
+        turns?: number;
+        toolsUsed?: number;
     }[];
     boardDigest?: string;
     synthesis?: {
@@ -574,6 +654,8 @@ export declare function swarmPresentationMeta(value: SpawnSwarmResult, maxOutput
         role?: string;
         provider: string;
         model: string;
+        turns?: number;
+        usage?: import("./swarm-types.ts").SwarmTokenUsage;
     };
 };
 //# sourceMappingURL=tool-schemas.d.ts.map

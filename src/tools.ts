@@ -1,6 +1,7 @@
 /** Model-facing swarm tools: spawn_swarm and member-only board tools. @module @snnh/dsh-better-swarm/tools */
 import type { Context } from '@deepseek-ai/cordis'
 import type { Agent } from '@deepseek-ai/dsh-agent'
+import type { SessionId } from '@deepseek-ai/dsh-session'
 import { defineTool, ToolArgsError, ToolContextUnavailableError } from '@deepseek-ai/dsh-tools'
 import type { ResolvedConfig } from './config.ts'
 import type { SwarmBoardService } from './board.ts'
@@ -42,6 +43,14 @@ function trimValue(value: string | undefined): string | undefined {
   return trimmed.length === 0 ? undefined : trimmed
 }
 
+function parseMaxTurns(value: number | undefined, label: string): number | undefined {
+  if (value === undefined) return undefined
+  if (!Number.isSafeInteger(value) || value < 1 || value > 1000) {
+    throw new ToolArgsError([`${label}: max_turns must be an integer between 1 and 1000`])
+  }
+  return value
+}
+
 interface RawSpawnItem {
   readonly task: string
   readonly name?: string
@@ -58,6 +67,7 @@ interface RawSynthesize {
   readonly provider?: string
   readonly model?: string
   readonly reasoning_effort?: string
+  readonly max_turns?: number
 }
 
 interface RawSpawnArgs {
@@ -97,11 +107,13 @@ function normalizeSynthesis(raw: RawSynthesize): SynthesisRequest {
   const provider = trimValue(raw.provider)
   const model = trimValue(raw.model)
   const effort = trimValue(raw.reasoning_effort)
+  const maxTurns = parseMaxTurns(raw.max_turns, 'synthesize')
   return {
     ...(role === undefined ? {} : { role }),
     ...(provider === undefined ? {} : { provider }),
     ...(model === undefined ? {} : { model }),
     ...(effort === undefined ? {} : { reasoning_effort: effort }),
+    ...(maxTurns === undefined ? {} : { maxTurns }),
   }
 }
 
@@ -147,14 +159,36 @@ function validateMemberFilter(board: SwarmBoardService, swarmId: string, field: 
 /** Register `spawn_swarm` and the member-only board tools on the plugin context. */
 export function registerSwarmTools(deps: SwarmToolDeps): void {
   const { ctx, config, board, membership, engine, runtime, canSpawn } = deps
-  const spawnTool = defineTool({
+  // Tool definitions capture descriptions at registration; refresh the two
+  // count-bearing descriptions when live settings change.
+  const syncToolDescriptions = (): void => {
+    if (spawnTool !== undefined) {
+      spawnTool.description = spawnDescription()
+      const properties: unknown = Reflect.get(spawnTool.parameters, 'properties')
+      if (typeof properties === 'object' && properties !== null) {
+        const items: unknown = Reflect.get(properties, 'items')
+        if (typeof items === 'object' && items !== null) Reflect.set(items, 'description', spawnItemsDescription())
+      }
+    }
+    if (postTool !== undefined) {
+      postTool.description = postDescription()
+    }
+  }
+  const spawnDescription = (): string =>
+    `Launch 2 to ${config.maxMembers} DSH subagents from one prompt template, one per item, running concurrently up to ${config.maxConcurrentMembers} with overflow queued and retried as subagent capacity frees. ` +
+    'Each item replaces {{item}} in prompt_template, runs in its own context, and receives the swarm roster plus a shared durable discussion board (swarm_board_post, swarm_board_read, swarm_wait). ' +
+    'Only final member conclusions (up to the configured character cap), a broadcast board digest, and an optional no-tool synthesis report are returned; private member posts stay private between sender and recipient. ' +
+    'Use subagent instead for a single task. An item\'s role or provider/model fields replace the call-level route for that item.'
+  const spawnItemsDescription = (): string =>
+    `Values substituted for {{item}}. Supply 2 to ${config.maxMembers} items; filled prompts must be distinct. A string is shorthand for { task }. Item-level name, agent_preset, and route fields override call-level defaults.`
+  const postDescription = (): string =>
+    `Post to your swarm's shared discussion board. Defaults to a broadcast finding. Use kind for structured collaboration, to=<member> for a private post visible only to that member and you, replyTo=<post id> to reply (a reply to a private post stays private to the same pair unless to is given), and priority=high for urgent items. Text is trimmed and truncated to ${config.maxPostChars} characters. Pass direct=true with to=<member> to also deliver the text as a direct message to that running member.`
+  let spawnTool: ReturnType<typeof defineTool> | undefined
+  let postTool: ReturnType<typeof defineTool> | undefined
+  spawnTool = defineTool({
     name: 'spawn_swarm',
     host: 'independent',
-    description:
-      `Launch 2 to ${config.maxMembers} DSH subagents from one prompt template, one per item, running concurrently up to ${config.maxConcurrentMembers} with overflow queued and retried as subagent capacity frees. ` +
-      'Each item replaces {{item}} in prompt_template, runs in its own context, and receives the swarm roster plus a shared durable discussion board (swarm_board_post, swarm_board_read, swarm_wait). ' +
-      'Only final member conclusions (up to the configured character cap), a broadcast board digest, and an optional no-tool synthesis report are returned; private member posts stay private between sender and recipient. ' +
-      'Use subagent instead for a single task. An item\'s role or provider/model fields replace the call-level route for that item.',
+    description: spawnDescription(),
     parameters: {
       prompt_template: {
         type: 'string',
@@ -218,6 +252,7 @@ export function registerSwarmTools(deps: SwarmToolDeps): void {
           provider: { type: 'string', description: 'Optional explicit provider for synthesis; supply with model.' },
           model: { type: 'string', description: 'Optional explicit model for synthesis; supply with provider.' },
           reasoning_effort: { type: 'string', description: 'Optional reasoning effort for explicit synthesis provider + model.' },
+          max_turns: { type: 'integer', description: 'Optional maximum synthesis model calls when the reply is truncated at the output limit; each continuation resumes exactly where the previous reply stopped. Defaults to 1, range 1-1000.' },
         },
       },
     },
@@ -247,15 +282,15 @@ export function registerSwarmTools(deps: SwarmToolDeps): void {
 
   ctx.effect(() => ctx.tools.include(membership.tools), 'swarm.board-tools')
 
-  ctx.effect(() => membership.tools.register(defineTool({
+  postTool = defineTool({
     name: 'swarm_board_post',
     host: 'independent',
-    description:
-      `Post to your swarm's shared discussion board. Defaults to a broadcast finding. Use kind for structured collaboration, to=<member> for a private post visible only to that member and you, replyTo=<post id> to reply, and priority=high for urgent items. Text is trimmed and truncated to ${config.maxPostChars} characters.`,
+    description: postDescription(),
     parameters: {
       text: { type: 'string', required: true, description: 'Concise finding, question, request, blocker, progress, or decision.' },
       kind: { type: 'string', enum: [...SWARM_BOARD_KINDS], description: 'Collaboration kind; defaults to finding.' },
       to: { type: 'string', description: 'Roster member name for a private post visible only to that member and you.' },
+      direct: { type: 'boolean', description: 'Deliver this private post (requires to=<member>) as a direct message to that member when it is running; delivery failures are reported without failing the post.' },
       priority: { type: 'string', enum: [...SWARM_POST_PRIORITIES], description: 'Post priority; defaults to normal.' },
       replyTo: { type: 'string', description: 'Existing post id this post replies to.' },
     },
@@ -278,9 +313,17 @@ export function registerSwarmTools(deps: SwarmToolDeps): void {
         }
         const replyTo = args.replyTo === undefined ? undefined : trimValue(args.replyTo)
         if (args.replyTo !== undefined && replyTo === undefined) throw new ToolArgsError(['replyTo must be a non-empty post id'])
-        if (replyTo !== undefined && !snapshot.posts.some(post => post.id === replyTo
-          && (post.to === undefined || post.to === caller.member || post.from === caller.member))) {
+        const original = replyTo === undefined ? undefined : snapshot.posts.find(post => post.id === replyTo
+          && (post.to === undefined || post.to === caller.member || post.from === caller.member))
+        if (replyTo !== undefined && original === undefined) {
           throw new ToolArgsError([`replyTo: no post with id "${replyTo}" exists on this board`])
+        }
+        if (args.direct === true && to === undefined) {
+          throw new ToolArgsError(['direct: requires to=<member> naming a single recipient'])
+        }
+        let effectiveTo = to
+        if (effectiveTo === undefined && original?.to !== undefined) {
+          effectiveTo = original.from === caller.member ? original.to : original.from
         }
         const kind: SwarmBoardKind = args.kind ?? 'finding'
         const priority: SwarmPostPriority = args.priority ?? 'normal'
@@ -289,13 +332,37 @@ export function registerSwarmTools(deps: SwarmToolDeps): void {
           text,
           kind,
           priority,
-          ...(to === undefined ? {} : { to }),
+          ...(effectiveTo === undefined ? {} : { to: effectiveTo }),
           ...(replyTo === undefined ? {} : { replyTo }),
         })
-        return { id: receipt.id, seq: receipt.seq, ts: receipt.ts, truncated: receipt.truncated }
+        const result: { id: string; seq: number; ts: string; truncated: boolean; delivered?: boolean; deliveryError?: string } = {
+          id: receipt.id, seq: receipt.seq, ts: receipt.ts, truncated: receipt.truncated,
+        }
+        if (args.direct === true && effectiveTo !== undefined) {
+          const target = snapshot.members.find(member => member.name === effectiveTo)
+          if (target?.status !== 'started' || target.childId === undefined) {
+            result.delivered = false
+            result.deliveryError = `member "${effectiveTo}" is not running`
+          } else if (exec.agent === undefined) {
+            result.delivered = false
+            result.deliveryError = 'calling agent is unavailable'
+          } else {
+            try {
+              await ctx.subagents.sendMessage(exec.agent, target.childId as SessionId, [{ type: 'text', text: `[Swarm board direct message from ${caller.member}] ${text}` }], { signal })
+              result.delivered = true
+            } catch (error) {
+              if (signal.aborted) signal.throwIfAborted()
+              result.delivered = false
+              result.deliveryError = error instanceof Error ? error.message : String(error)
+            }
+          }
+        }
+        return result
       })
     },
-  })), 'swarm.tool.swarm_board_post')
+  })
+  ctx.effect(() => membership.tools.register(postTool!), 'swarm.tool.swarm_board_post')
+  ctx.on('loader/volatile-update', syncToolDescriptions)
 
   ctx.effect(() => membership.tools.register(defineTool({
     name: 'swarm_board_read',

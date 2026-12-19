@@ -4,7 +4,7 @@ import { SwarmError } from './error.ts'
 import { boundWaitResult, digestBoardState, findWaitHits, readBoardState, selectWaitHits } from './board-logic.ts'
 import type { BoardReadOptions, BoardWaitOptions, BoardWaitResult } from './board-logic.ts'
 import type { BoardReadResult } from './board-format.ts'
-import type { SwarmBoardDomain, SwarmBoardKind, SwarmBoardPost, SwarmBoardRecord, SwarmPostPriority } from './board-types.ts'
+import type { SwarmAuditEntry, SwarmAuditEvent, SwarmAuditKind, SwarmBoardDomain, SwarmBoardKind, SwarmBoardPost, SwarmBoardRecord, SwarmPostPriority } from './board-types.ts'
 import type { SwarmBoardObserver } from './projection.ts'
 import { HarnessError } from '@deepseek-ai/dsh-error'
 import { DomainError } from '@deepseek-ai/dsh-storage-domain'
@@ -30,6 +30,20 @@ export interface BoardPostReceipt {
 
 function truncateText(text: string, limit: number): string {
   return text.length > limit ? `${text.slice(0, Math.max(0, limit - 1))}…` : text
+}
+
+function nextAuditEntry(audit: readonly SwarmAuditEntry[] | undefined, kind: SwarmAuditKind, event: SwarmAuditEvent, member: string | undefined, reason: string | undefined, at: number): SwarmAuditEntry {
+  const entries = audit ?? []
+  const seq = entries.length + 1
+  return {
+    id: `a_${seq}`,
+    seq,
+    ts: new Date(at).toISOString(),
+    kind,
+    event,
+    ...(member === undefined ? {} : { member }),
+    ...(reason === undefined ? {} : { reason }),
+  }
 }
 
 function classifyBoardError(error: unknown, action: 'read' | 'write'): HarnessError {
@@ -87,8 +101,11 @@ export class SwarmBoardService {
   }
 
   /** Persist a new board before any member starts. */
-  async createBoard(record: SwarmBoardRecord): Promise<void> {
-    await this.write(() => this.boards.put(record.id, record))
+  async createBoard(record: SwarmBoardRecord): Promise<SwarmBoardRecord> {
+    const roster = nextAuditEntry(record.audit, 'roster', 'roster', undefined, undefined, record.createdAt)
+    const stored: SwarmBoardRecord = { ...record, audit: [...(record.audit ?? []), roster] }
+    await this.write(() => this.boards.put(record.id, stored))
+    return stored
   }
 
   /** Read one board, or undefined when it is not stored. */
@@ -146,21 +163,28 @@ export class SwarmBoardService {
   /** Mark a queued member started. */
   async markMemberStarted(swarmId: string, name: string, at: number): Promise<void> {
     let changed = false
+    let audit: SwarmAuditEntry | undefined
     await this.write(() => this.boards.update(swarmId, (current) => {
       const members = current.members.map((member) => {
         if (member.name !== name) return member
         changed = true
         return { ...member, status: 'started' as const, startedAt: at }
       })
-      return changed ? { ...current, members } : current
+      if (!changed) return current
+      audit = nextAuditEntry(current.audit, 'lifecycle', 'started', name, undefined, at)
+      return { ...current, members, audit: [...(current.audit ?? []), audit] }
     }))
-    if (changed) this.notify()
-    if (changed) this.observer?.memberStarted?.(swarmId, name, at)
+    if (changed) {
+      this.notify()
+      this.observer?.memberStarted?.(swarmId, name, at)
+      if (audit !== undefined) this.observer?.auditAdded?.(swarmId, audit)
+    }
   }
 
   /** Mark a running member terminal. */
-  async markMemberEnded(swarmId: string, name: string, status: 'completed' | 'failed' | 'aborted', at: number, reason?: string): Promise<void> {
+  async markMemberEnded(swarmId: string, name: string, status: 'completed' | 'failed' | 'aborted', at: number, reason?: string, progress?: { readonly turns?: number; readonly toolsUsed?: number }): Promise<void> {
     let changed = false
+    let audit: SwarmAuditEntry | undefined
     const storedReason = reason === undefined || reason.length === 0 ? undefined : truncateText(reason, this.config.maxPostChars)
     await this.write(() => this.boards.update(swarmId, (current) => {
       const members = current.members.map((member) => {
@@ -172,33 +196,63 @@ export class SwarmBoardService {
           status,
           endedAt: at,
           ...(storedReason === undefined ? {} : { reason: storedReason }),
+          ...(progress?.turns === undefined ? {} : { turns: progress.turns }),
+          ...(progress?.toolsUsed === undefined ? {} : { toolsUsed: progress.toolsUsed }),
         }
       })
-      return changed ? { ...current, members } : current
+      if (!changed) return current
+      audit = nextAuditEntry(current.audit, 'lifecycle', status, name, storedReason, at)
+      return { ...current, members, audit: [...(current.audit ?? []), audit] }
     }))
     if (changed) {
       this.notify()
-      this.observer?.memberEnded?.(swarmId, name, status, at, storedReason)
+      this.observer?.memberEnded?.(swarmId, name, status, at, storedReason, progress)
+      if (audit !== undefined) this.observer?.auditAdded?.(swarmId, audit)
     }
+  }
+
+  /** Persist monotonic per-member progress (model steps and tools used). */
+  async updateMemberProgress(swarmId: string, name: string, progress: { readonly turns: number; readonly toolsUsed: number }, at: number): Promise<void> {
+    let changed = false
+    let next: { turns: number; toolsUsed: number } | undefined
+    await this.write(() => this.boards.update(swarmId, (current) => {
+      const members = current.members.map((member) => {
+        if (member.name !== name) return member
+        const turns = Math.max(member.turns ?? 0, progress.turns)
+        const toolsUsed = Math.max(member.toolsUsed ?? 0, progress.toolsUsed)
+        if (turns === member.turns && toolsUsed === member.toolsUsed) return member
+        changed = true
+        next = { turns, toolsUsed }
+        return { ...member, turns, toolsUsed }
+      })
+      return changed ? { ...current, members } : current
+    }))
+    if (changed && next !== undefined) this.observer?.memberProgress?.(swarmId, name, next.turns, next.toolsUsed, at)
   }
 
   /** Mark every still-queued member aborted so waiters observe a terminal roster. */
   async abortQueuedMembers(swarmId: string, at: number, reason: string): Promise<void> {
     let changed = false
     const names: string[] = []
+    const audits: SwarmAuditEntry[] = []
     const storedReason = truncateText(reason, this.config.maxPostChars)
     await this.write(() => this.boards.update(swarmId, (current) => {
+      let audit = current.audit ?? []
       const members = current.members.map((member) => {
         if (member.status !== 'queued') return member
         changed = true
         names.push(member.name)
+        const entry = nextAuditEntry(audit, 'lifecycle', 'aborted', member.name, storedReason, at)
+        audit = [...audit, entry]
+        audits.push(entry)
         return { ...member, status: 'aborted' as const, endedAt: at, reason: storedReason }
       })
-      return changed ? { ...current, members } : current
+      return changed ? { ...current, members, audit } : current
     }))
     if (changed) {
       this.notify()
       this.observer?.queuedAborted?.(swarmId, names, at, storedReason)
+      for (const entry of audits) this.observer?.auditAdded?.(swarmId, entry)
     }
   }
 

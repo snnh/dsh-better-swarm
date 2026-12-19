@@ -1,6 +1,6 @@
 /** Pure Client projections for the Session panel Swarm activity. @module @snnh/dsh-better-swarm/client/swarm-activities */
 import type { SessionPanelActivityItem } from '@deepseek-ai/dsh-client-ui-session-panel/client'
-import type { SwarmBoardSnapshot, SwarmMemberSnapshot, SwarmProjectionView } from '../swarm-types.ts'
+import type { SwarmAuditEntry, SwarmBoardSnapshot, SwarmMemberSnapshot, SwarmProjectionView } from '../swarm-types.ts'
 import type { SwarmKey } from './locales.ts'
 
 /** Translator bound to the Swarm dictionary. */
@@ -45,12 +45,28 @@ export function postKindLabel(kind: string, t: SwarmTranslate): string {
   return key === undefined ? kind : t(key)
 }
 
+const auditKeys: Record<SwarmAuditEntry['event'], SwarmKey> = {
+  roster: 'activity.audit.roster',
+  started: 'activity.audit.started',
+  completed: 'activity.audit.completed',
+  failed: 'activity.audit.failed',
+  aborted: 'activity.audit.aborted',
+}
+
+/** Localized audit event label, with the member when one is recorded. */
+export function auditEventLabel(entry: SwarmAuditEntry, t: SwarmTranslate): string {
+  const key = auditKeys[entry.event]
+  const event = key === undefined ? entry.event : t(key)
+  return entry.member === undefined ? event : t('activity.auditBy', { event, member: entry.member })
+}
+
 function countStatus(board: SwarmBoardSnapshot, status: SwarmMemberSnapshot['status']): number {
   return board.members.filter(member => member.status === status).length
 }
 
 /** Derive one board activity status from member states and its ending. */
 export function boardActivityStatus(board: SwarmBoardSnapshot): 'running' | 'done' | 'failed' | 'canceled' | 'inactive' {
+  if (board.synthesis?.status === 'running') return 'running'
   const active = countStatus(board, 'queued') + countStatus(board, 'started')
   if (active > 0) return 'running'
   const completed = countStatus(board, 'completed')
@@ -99,10 +115,17 @@ export function swarmActivities(view: SwarmProjectionView | undefined, t: SwarmT
     const firstTask = board.members[0]?.taskExcerpt
     if (firstTask !== undefined && firstTask.length > 0) description.push(t('activity.task', { task: clipText(firstTask, 120) }))
     description.push(t('activity.postsCount', { count: board.posts.length }))
+    const progress = board.members.find(member => member.turns !== undefined || member.toolsUsed !== undefined)
+    if (progress !== undefined) {
+      description.push(t('activity.progressDetail', { turns: progress.turns ?? 0, tools: progress.toolsUsed ?? 0 }))
+    }
+    if (board.audit !== undefined && board.audit.length > 0) {
+      description.push(t('activity.auditCount', { count: board.audit.length }))
+    }
     if (board.synthesis !== undefined) {
-      description.push(board.synthesis.status === 'completed'
-        ? t('activity.synthesis')
-        : t('activity.synthesisFailed', { message: clipText(board.synthesis.error ?? t('activity.unknownError'), 120) }))
+      if (board.synthesis.status === 'completed') description.push(t('activity.synthesis'))
+      else if (board.synthesis.status === 'running') description.push(t('activity.synthesisRunning'))
+      else description.push(t('activity.synthesisFailed', { message: clipText(board.synthesis.error ?? t('activity.unknownError'), 120) }))
     }
     items.push({
       id: board.id,

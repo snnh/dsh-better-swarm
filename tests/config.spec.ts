@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { Config as ConfigSchema, resolveConfig } from '../src/config.ts'
+import { Config as ConfigSchema, resolveConfig, updateResolvedConfig } from '../src/config.ts'
 import { SwarmError } from '../src/error.ts'
 
 describe('swarm configuration', () => {
@@ -29,6 +29,7 @@ describe('swarm configuration', () => {
       maxOutputChars: 16_000,
       maxSynthesisChars: 32_000,
       synthesisEnabled: true,
+      systemPromptEnabled: true,
     })
   })
 
@@ -94,12 +95,11 @@ describe('swarm configuration', () => {
   })
 
   it('exposes a loader schema with defaults and range validation', () => {
-    expect(ConfigSchema({})).toMatchObject({
+    const schema = ConfigSchema({})
+    expect(schema).toMatchObject({
       enabled: true,
       defaultEnabled: true,
       provider: 'spawn',
-      maxMembers: 16,
-      maxConcurrentMembers: 4,
       defaultWaitTimeoutSeconds: 120,
       maxWaitTimeoutSeconds: 300,
       boardWaitPosts: 50,
@@ -108,9 +108,33 @@ describe('swarm configuration', () => {
       maxOutputChars: 16_000,
       maxSynthesisChars: 32_000,
     })
+    expect(schema.maxMembers.get()).toBe(16)
+    expect(schema.maxConcurrentMembers.get()).toBe(4)
+    expect(schema.memberMaxTurns.get()).toBeUndefined()
+    expect(schema.synthesisEnabled.get()).toBe(true)
+    expect(schema.systemPromptEnabled.get()).toBe(true)
+    expect(resolveConfig(ConfigSchema({ maxConcurrentMembers: 9, maxMembers: 20, memberMaxTurns: 5, synthesisEnabled: false, systemPromptEnabled: false }))).toMatchObject({
+      maxConcurrentMembers: 9,
+      maxMembers: 20,
+      memberMaxTurns: 5,
+      synthesisEnabled: false,
+      systemPromptEnabled: false,
+    })
     expect(() => ConfigSchema({ maxMembers: 1 })).toThrow()
+    expect(() => ConfigSchema({ maxConcurrentMembers: 0 })).toThrow()
+    expect(() => ConfigSchema({ memberMaxTurns: 1001 })).toThrow()
     expect(() => ConfigSchema({ provider: '' })).toThrow()
     expect(() => ConfigSchema({ maxDepth: -1 })).toThrow()
     expect(ConfigSchema({ maxDepth: 'provider-managed' }).maxDepth).toBe('provider-managed')
+  })
+
+  it('applies live volatile updates in place and rejects invalid ones without mutating', () => {
+    const target = resolveConfig({})
+    updateResolvedConfig(target, ConfigSchema({ maxConcurrentMembers: 6, maxMembers: 32, memberMaxTurns: 3, synthesisEnabled: false, systemPromptEnabled: false }))
+    expect(target).toMatchObject({ maxConcurrentMembers: 6, maxMembers: 32, memberMaxTurns: 3, synthesisEnabled: false, systemPromptEnabled: false })
+    expect(() => updateResolvedConfig(target, { maxConcurrentMembers: 0 })).toThrowError(SwarmError)
+    expect(target.maxConcurrentMembers).toBe(6)
+    expect(target.maxMembers).toBe(32)
+    expect(target.systemPromptEnabled).toBe(false)
   })
 })

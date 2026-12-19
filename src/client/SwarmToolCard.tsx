@@ -1,7 +1,7 @@
 /** Chat tool card for spawn_swarm. @module @snnh/dsh-better-swarm/client/SwarmToolCard */
 import { useCallback, useState } from 'react'
 import type { ReactNode } from 'react'
-import { DisclosureRow, IconAgentsOutlineRegular, InspectButton, TextShimmer } from '@deepseek-ai/dsh-client-ui-primitives'
+import { DisclosureRow, IconAgentsOutlineRegular, InspectButton, TextShimmer, useClipboardCopy } from '@deepseek-ai/dsh-client-ui-primitives'
 import type { ToolCallViewProps } from '@deepseek-ai/dsh-client-ui-tool/client'
 import type { PropsLocale } from '@deepseek-ai/dsh-client-ui-slots/client'
 import type { SwarmKey, NS } from './locales.ts'
@@ -134,6 +134,7 @@ function CardBody(props: {
   t: Copy
 }) {
   const { meta, args, state, output, t } = props
+  const { copied, onCopy } = useClipboardCopy(meta?.synthesis?.report ?? '')
   const sections: ReactNode[] = []
   if (meta !== undefined) {
     if (meta.synthesis !== undefined) {
@@ -143,6 +144,14 @@ function CardBody(props: {
           {meta.synthesis.status === 'completed' ? (
             <>
               {meta.synthesis.report !== undefined ? <pre className={css.pre}>{meta.synthesis.report}</pre> : <span className={css.muted}>{t('tool.noReport')}</span>}
+              <div className={css.metaRow}>
+                {meta.synthesis.turns !== undefined || meta.synthesis.usage !== undefined
+                  ? <span className={css.muted}>{t('tool.synthesisMeta', { turns: meta.synthesis.turns ?? 1, input: meta.synthesis.usage?.inputTokens ?? 0, output: meta.synthesis.usage?.outputTokens ?? 0 })}</span>
+                  : null}
+                {meta.synthesis.report !== undefined
+                  ? <button type="button" className={css.copyButton} onClick={onCopy}>{copied ? t('tool.copied') : t('tool.copyReport')}</button>
+                  : null}
+              </div>
               {meta.synthesis.truncated === true ? <span className={css.muted}>{t('tool.synthesisTruncated')}</span> : null}
             </>
           ) : (
@@ -167,6 +176,9 @@ function CardBody(props: {
                 <span className={css.name}>{`[${member.index}/${meta.total}] ${member.name}`}</span>
                 <span className={css.status} data-status={statusValue}>{memberStatusLabel(member.status, t)}</span>
                 {tags.length > 0 ? <span className={css.tags}>{tags.join(' · ')}</span> : null}
+                {member.turns !== undefined || member.toolsUsed !== undefined
+                  ? <span className={css.tags}>{t('tool.progress', { turns: member.turns ?? 0, tools: member.toolsUsed ?? 0 })}</span>
+                  : null}
               </div>
               {task !== undefined && task.length > 0 ? <span className={css.task}>{clipText(task, 240)}</span> : null}
               {member.status === 'completed' ? (

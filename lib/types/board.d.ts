@@ -34,7 +34,7 @@ export declare class SwarmBoardService {
     private write;
     private notify;
     /** Persist a new board before any member starts. */
-    createBoard(record: SwarmBoardRecord): Promise<void>;
+    createBoard(record: SwarmBoardRecord): Promise<SwarmBoardRecord>;
     /** Read one board, or undefined when it is not stored. */
     getBoard(id: string): SwarmBoardRecord | undefined;
     /** Read one board or fail with `SWARM_BOARD_NOT_FOUND`. */
@@ -44,7 +44,15 @@ export declare class SwarmBoardService {
     /** Mark a queued member started. */
     markMemberStarted(swarmId: string, name: string, at: number): Promise<void>;
     /** Mark a running member terminal. */
-    markMemberEnded(swarmId: string, name: string, status: 'completed' | 'failed' | 'aborted', at: number, reason?: string): Promise<void>;
+    markMemberEnded(swarmId: string, name: string, status: 'completed' | 'failed' | 'aborted', at: number, reason?: string, progress?: {
+        readonly turns?: number;
+        readonly toolsUsed?: number;
+    }): Promise<void>;
+    /** Persist monotonic per-member progress (model steps and tools used). */
+    updateMemberProgress(swarmId: string, name: string, progress: {
+        readonly turns: number;
+        readonly toolsUsed: number;
+    }, at: number): Promise<void>;
     /** Mark every still-queued member aborted so waiters observe a terminal roster. */
     abortQueuedMembers(swarmId: string, at: number, reason: string): Promise<void>;
     /** Read the current visible board for one viewer or for the orchestrator digest. */
