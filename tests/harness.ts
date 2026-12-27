@@ -142,7 +142,7 @@ export async function setupSwarm(options: SwarmHarnessOptions = {}): Promise<Swa
   const adapter = new HandlerAdapter(options.handler ?? (() => textResponse('ok')))
   ctx.llm.registerAdapter(['mock'], adapter)
   const pluginFiber = await ctx.plugin(plugin, options.config ?? {})
-  const parent = await ctx.agentLoop.create(brandString<SessionId>('parent'), { provider: 'mock', model: 'mock-model' })
+  const { agent: parent } = await ctx.agents.create({ sessionId: brandString<SessionId>('parent'), agentOptions: { provider: 'mock', model: 'mock-model' } })
   return {
     ctx,
     parent,

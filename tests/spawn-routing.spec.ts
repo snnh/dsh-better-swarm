@@ -182,7 +182,7 @@ describe('spawn_swarm routing and validation', () => {
       name: 'restricted',
       continuable: true,
       inheritsParentContext: false,
-      capabilities: { agentOptions: false, agentPreset: false, outputSchema: false, depthLimit: false },
+      capabilities: { agentOptions: false, agentPreset: false, depthLimit: false },
       ...overrides,
     })
     const harness = await setupSwarm({
@@ -222,7 +222,7 @@ describe('spawn_swarm routing and validation', () => {
     })
     inheriting.ctx.subagents.registerProvider(restricted({
       inheritsParentContext: true,
-      capabilities: { agentOptions: false, agentPreset: true, outputSchema: false, depthLimit: false },
+      capabilities: { agentOptions: false, agentPreset: true, depthLimit: false },
     }))
     const conflict = await inheriting.call('spawn_swarm', {
       prompt_template: 'Run {{item}}',

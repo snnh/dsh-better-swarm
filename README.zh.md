@@ -8,7 +8,7 @@ description: "面向 DeepSeek Harness 0.3 的并行子代理集群插件：耐�
 
 ## 安装
 
-要求 DSH 0.3.x（基于 `0.3.0-rc.3` 开发与测试；peer 接受 `>=0.3.0-rc.1`）与 Node.js 24 及以上。
+要求 DSH 0.4.x（基于 `0.4.0-rc.1` 开发与测试；peer 接受 `>=0.4.0-rc.1`）与 Node.js 24 及以上。
 
 ```sh
 dsh plugin --profile <profile> add @snnh/dsh-better-swarm
@@ -22,7 +22,7 @@ dsh plugin --profile <profile> add @snnh/dsh-better-swarm
   config: {}
 ```
 
-标准 `base` 组合已提供 `subagents`、`agents`、`tools`、`storage`、`storage-domain`、`sessionProjections` 与 `spawn` 子代理提供方。Web UI 通过包的 `./client` 导出在组合了 web app bundle 的 profile 中加载（`dsh.client.platform: web`）；无头组合只要挂载了 `dsh-commands`，仍然拥有工具、投影和 `/swarm` 命令。若改配其他子代理提供方，必须是本地 continuable 提供方。已验证基线为 DSH 0.3.0-rc.3；更新的 0.3.x 版本可能调整这些 seam。
+标准 `base` 组合已提供 `subagents`、`agents`、`tools`、`storage`、`storage-domain`、`sessionProjections` 与 `spawn` 子代理提供方。Web UI 通过包的 `./client` 导出在组合了 web app bundle 的 profile 中加载（`dsh.client.platform: web`）；无头组合只要挂载了 `dsh-commands`，仍然拥有工具、投影和 `/swarm` 命令。若改配其他子代理提供方，必须是本地 continuable 提供方。已验证基线为 DSH 0.4.0-rc.1；更新的 0.4.x 版本可能调整这些 seam。
 
 ## 工具
 

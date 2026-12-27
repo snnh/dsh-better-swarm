@@ -3,7 +3,6 @@ import type { Context } from '@deepseek-ai/cordis'
 import type { Agent, AgentOptions } from '@deepseek-ai/dsh-agent'
 import { ReasoningEffortId } from '@deepseek-ai/dsh-llm'
 import { ToolArgsError, ToolContextUnavailableError } from '@deepseek-ai/dsh-tools'
-import { parentAgentOptionsForDelegation } from '@deepseek-ai/dsh-subagent'
 import type { ResolvedConfig } from './config.ts'
 import { SwarmError } from './error.ts'
 
@@ -88,11 +87,12 @@ function routeFromParts(provider: string, model: string, effort: string | undefi
   }
 }
 
-function assertExplicitRouteAllowed(ctx: Context, parentOptions: AgentOptions, provider: string, model: string): void {
+function assertExplicitRouteAllowed(ctx: Context, parent: Agent, provider: string, model: string): void {
   const settings = asService<ModelSelectionSettingsLike>(ctx, 'subagentModelSelection', ['allowedRoutes'])
   const policy = settings?.allowedRoutes()
+  const parentSelection = parent.model.current()
   const allowed = policy === undefined
-    ? provider === parentOptions.provider && model === parentOptions.model
+    ? provider === parentSelection?.provider && model === parentSelection?.model
     : policy.some(route => route.provider === provider && route.model === model)
   if (allowed) return
   const suffix = policy === undefined
@@ -136,21 +136,22 @@ async function resolveRoleRoute(ctx: Context, role: string, signal: AbortSignal)
   return route
 }
 
-function parentRoute(parent: Agent, parentOptions: AgentOptions): ResolvedRoute {
-  const provider = nonEmpty(parentOptions.provider)
-  const model = nonEmpty(parentOptions.model)
+function parentRoute(parent: Agent): ResolvedRoute {
+  const selection = parent.model.current()
+  const provider = nonEmpty(selection?.provider)
+  const model = nonEmpty(selection?.model)
   if (provider === undefined || model === undefined) {
     throw new ToolContextUnavailableError('spawn_swarm requires the calling agent to have a complete model selection')
   }
-  const effort = parent.model.current()?.reasoningEffort ?? parentOptions.reasoningEffort
-  return routeFromParts(provider, model, effort, undefined)
+  return routeFromParts(provider, model, nonEmpty(selection?.reasoningEffort), undefined)
 }
 
-function childOptions(parentOptions: AgentOptions, route: ResolvedRoute): AgentOptions {
-  const options: AgentOptions = { ...parentOptions, provider: route.provider, model: route.model }
-  delete options.reasoningEffort
-  if (route.reasoningEffort !== undefined) options.reasoningEffort = route.reasoningEffort
-  return options
+function childOptions(route: ResolvedRoute): AgentOptions {
+  return {
+    provider: route.provider,
+    model: route.model,
+    ...(route.reasoningEffort === undefined ? {} : { reasoningEffort: route.reasoningEffort }),
+  }
 }
 
 /**
@@ -175,20 +176,19 @@ export async function resolveMemberRoute(
   const provider = nonEmpty(request.provider)
   const model = nonEmpty(request.model)
   const effort = nonEmpty(request.reasoning_effort)
-  const parentOptions = parentAgentOptionsForDelegation(parent)
   if (role !== undefined) {
     const route = await resolveRoleRoute(ctx, role, signal)
     signal.throwIfAborted()
-    return { route, agentOptions: childOptions(parentOptions, route) }
+    return { route, agentOptions: childOptions(route) }
   }
   if (provider !== undefined && model !== undefined) {
-    assertExplicitRouteAllowed(ctx, parentOptions, provider, model)
+    assertExplicitRouteAllowed(ctx, parent, provider, model)
     const route = routeFromParts(provider, model, effort, undefined)
     await preflightRoute(ctx, route, signal)
     signal.throwIfAborted()
-    return { route, agentOptions: childOptions(parentOptions, route) }
+    return { route, agentOptions: childOptions(route) }
   }
-  const inherited = parentRoute(parent, parentOptions)
+  const inherited = parentRoute(parent)
   await preflightRoute(ctx, inherited, signal)
   return { route: inherited }
 }
@@ -214,15 +214,14 @@ export async function resolveSynthesisRoute(
   const model = nonEmpty(request.model)
   const effort = nonEmpty(request.reasoning_effort)
   if (role !== undefined) return resolveRoleRoute(ctx, role, signal)
-  const parentOptions = parentAgentOptionsForDelegation(parent)
   if (provider !== undefined && model !== undefined) {
-    assertExplicitRouteAllowed(ctx, parentOptions, provider, model)
+    assertExplicitRouteAllowed(ctx, parent, provider, model)
     const route = routeFromParts(provider, model, effort, undefined)
     await preflightRoute(ctx, route, signal)
     signal.throwIfAborted()
     return route
   }
-  const derived = parentRoute(parent, parentOptions)
+  const derived = parentRoute(parent)
   await preflightRoute(ctx, derived, signal)
   signal.throwIfAborted()
   return derived

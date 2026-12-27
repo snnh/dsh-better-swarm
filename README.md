@@ -8,7 +8,7 @@ A Host and Web Client plugin for DeepSeek Harness 0.3 that runs a batch of subag
 
 ## Install
 
-Requires DSH 0.3.x (developed and tested against `0.3.0-rc.3`; peers accept `>=0.3.0-rc.1`) and Node.js 24 or newer.
+Requires DSH 0.4.x (developed and tested against `0.4.0-rc.1`; peers accept `>=0.4.0-rc.1`) and Node.js 24 or newer.
 
 ```sh
 dsh plugin --profile <profile> add @snnh/dsh-better-swarm
@@ -22,7 +22,7 @@ For a source checkout, link dependencies with `DSH_CHECKOUT=/path/to/deepseek-ha
   config: {}
 ```
 
-The standard `base` composition supplies the required `subagents`, `agents`, `tools`, `storage`, `storage-domain`, `sessionProjections`, and `spawn` subagent provider. The Web UI loads through the package `./client` export when the profile composes the web app bundle (`dsh.client.platform: web`); a headless composition still gets the tools, projection, and `/swarm` command when `dsh-commands` is mounted. If you configure another subagent provider, it must be a local continuable provider. DSH 0.3.0-rc.3 is the verified baseline; newer 0.3.x releases may change these seams.
+The standard `base` composition supplies the required `subagents`, `agents`, `tools`, `storage`, `storage-domain`, `sessionProjections`, and `spawn` subagent provider. The Web UI loads through the package `./client` export when the profile composes the web app bundle (`dsh.client.platform: web`); a headless composition still gets the tools, projection, and `/swarm` command when `dsh-commands` is mounted. If you configure another subagent provider, it must be a local continuable provider. DSH 0.4.0-rc.1 is the verified baseline; newer 0.4.x releases may change these seams.
 
 ## Tools
 
