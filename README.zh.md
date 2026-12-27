@@ -1,10 +1,10 @@
 ---
-description: "面向 DeepSeek Harness 0.3 的并行子代理集群插件：耐久共享协作板、Web UI、等待、摘要与可选合成报告。"
+description: "面向 DeepSeek Harness 0.4 的并行子代理集群插件：耐久共享协作板、Web UI、等待、摘要与可选合成报告。"
 ---
 
 # @snnh/dsh-better-swarm
 
-面向 DeepSeek Harness 0.3 的 Host 与 Web Client 插件：用同一个提示词模板并行派生一组子代理，通过耐久的共享协作板互相协作，等待队友输入（不额外消耗 LLM 轮次），并可选地通过一次无工具合成调用合并结论。工具集合参考 Open Web Code 的 A4 Swarm 工作流，并适配 DSH 子代理、按 Agent 作用域注入工具、storageDomain 与角色/模型路由。浏览器端增加了会话面板的 Swarm 区域、Swarm 主区标签页、插件页的并发与行为实时配置页、模型菜单的 Swarm 开关、`/swarm` 命令回执和独立的聊天工具卡片。
+面向 DeepSeek Harness 0.4 的 Host 与 Web Client 插件：用同一个提示词模板并行派生一组子代理，通过耐久的共享协作板互相协作，等待队友输入（不额外消耗 LLM 轮次），并可选地通过一次无工具合成调用合并结论。工具集合参考 Open Web Code 的 A4 Swarm 工作流，并适配 DSH 子代理、按 Agent 作用域注入工具、storageDomain 与角色/模型路由。浏览器端增加了会话面板的 Swarm 区域、Swarm 主区标签页、插件页的并发与行为实时配置页、模型菜单的 Swarm 开关、`/swarm` 命令回执和独立的聊天工具卡片。
 
 ## 安装
 

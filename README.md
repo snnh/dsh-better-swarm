@@ -1,10 +1,10 @@
 ---
-description: "Parallel subagent swarms with a durable shared discussion board, Web UI, wait, digest, and optional synthesis for DeepSeek Harness 0.3."
+description: "Parallel subagent swarms with a durable shared discussion board, Web UI, wait, digest, and optional synthesis for DeepSeek Harness 0.4."
 ---
 
 # @snnh/dsh-better-swarm
 
-A Host and Web Client plugin for DeepSeek Harness 0.3 that runs a batch of subagents from one prompt template, lets them coordinate through a durable shared discussion board, waits for teammate input without extra LLM turns, and optionally merges their conclusions with one no-tool synthesis call. The tool set follows the A4 Swarm workflow from Open Web Code and adapts it to DSH subagents, Agent Tools scoping, storage domains, and role/model routing. The browser half adds a Session panel Swarm section, a Swarm Conversation tab, a Plugins configuration page for live concurrency and behavior settings, a model-menu Swarm switch, `/swarm` command receipts, and dedicated chat tool cards.
+A Host and Web Client plugin for DeepSeek Harness 0.4 that runs a batch of subagents from one prompt template, lets them coordinate through a durable shared discussion board, waits for teammate input without extra LLM turns, and optionally merges their conclusions with one no-tool synthesis call. The tool set follows the A4 Swarm workflow from Open Web Code and adapts it to DSH subagents, Agent Tools scoping, storage domains, and role/model routing. The browser half adds a Session panel Swarm section, a Swarm Conversation tab, a Plugins configuration page for live concurrency and behavior settings, a model-menu Swarm switch, `/swarm` command receipts, and dedicated chat tool cards.
 
 ## Install
 
